@@ -133,7 +133,11 @@ private struct LoadingRow: View {
     var body: some View {
         if let errorMessage {
             VStack(alignment: .leading) {
-                Text(errorMessage).font(.callout).foregroundStyle(.secondary)
+                Text(errorMessage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("Reintentar") {
                     Task { await load() }
                 }

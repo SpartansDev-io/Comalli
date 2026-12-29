@@ -133,11 +133,13 @@ final class Workspace {
     /// Lleva a una pestaña de esa base. Nunca cambia el destino de una consulta ya
     /// escrita, que podría acabar ejecutándose en la base equivocada.
     func show(database: String) {
-        if let tab = tabs.first(where: { $0.target == database }), selectedTab?.target != database {
+        guard selectedTab?.target != database else { return }
+        if let tab = tabs.first(where: { $0.target == database }) {
             selectedTabID = tab.id
-        } else if let tab = selectedTab, tab.isUntouched {
+        } else if let tab = ([selectedTab].compactMap(\.self) + tabs).first(where: \.isUntouched) {
             tab.target = database
-        } else if selectedTab?.target != database {
+            selectedTabID = tab.id
+        } else {
             openTab(target: database)
         }
         // El teclado se queda en el árbol, para seguir recorriéndolo.
@@ -284,8 +286,12 @@ extension Workspace {
         }
     }
 
+    /// Una consulta escrita conserva su destino aunque ya no aparezca en la lista:
+    /// es mejor que falle a que se ejecute en otra base.
     private func ensureTarget(of tab: QueryTab) {
-        guard tab.target.map(targets.contains) != true else { return }
+        guard !targets.isEmpty, tab.target == nil || tab.isUntouched,
+              tab.target.map(targets.contains) != true
+        else { return }
         tab.target = targets.first { $0 == profile.database }
             ?? targets.first { !profile.engine.isSystemTarget($0) }
             ?? targets.first

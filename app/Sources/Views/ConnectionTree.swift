@@ -17,7 +17,7 @@ struct ConnectionTree: View {
             }
         }
         .listStyle(.sidebar)
-        .searchable(text: $search, placement: .sidebar, prompt: "Buscar conexión, base o tabla")
+        .searchable(text: $search, placement: .sidebar, prompt: "Base, tabla…")
         .contextMenu(forSelectionType: SidebarItem.self) { items in
             if let item = items.first, let profile = library.profile(id: item.connectionID) {
                 SidebarMenu(item: item, profile: profile, edit: edit, delete: delete)

@@ -81,11 +81,12 @@ struct StorageTests {
         let shop = ConnectionProfile(name: "Pedidos")
         var renamed = shop
         renamed.name = "Otro nombre"
+        let sales = ConnectionProfile(name: "Ventas")
         let store = MemoryStore([shop])
         let library = ConnectionLibrary.fake(profiles: store)
         await library.load()
 
-        let added = try await library.importProfiles([renamed, ConnectionProfile(name: "Ventas")])
+        let added = try await library.importProfiles([renamed, sales, sales])
 
         #expect(added == 1)
         #expect(await store.value?.map(\.name) == ["Pedidos", "Ventas"])

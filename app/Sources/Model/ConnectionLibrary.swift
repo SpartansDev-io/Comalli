@@ -124,8 +124,8 @@ extension ConnectionLibrary {
 
     /// Añade las que falten y respeta las que ya existen. Devuelve cuántas añadió.
     func importProfiles(_ imported: [ConnectionProfile]) async throws -> Int {
-        let known = Set(profiles.map(\.id))
-        let new = imported.filter { !known.contains($0.id) }
+        var known = Set(profiles.map(\.id))
+        let new = imported.filter { known.insert($0.id).inserted }
         try await replaceProfiles(with: profiles + new)
         return new.count
     }

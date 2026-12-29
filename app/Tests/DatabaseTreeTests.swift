@@ -66,6 +66,42 @@ struct DatabaseTreeTests {
         #expect(!workspace.takeEditorFocus(for: first))
     }
 
+    @Test func retryingNeverMovesAWrittenQuery() async throws {
+        let library = ConnectionLibrary.fake(
+            profiles: MemoryStore([shop]),
+            manager: FakeManager(targets: ["a", "b"])
+        )
+        await library.load()
+        let workspace = library.workspace(for: shop)
+        let tab = try #require(workspace.selectedTab)
+        tab.text = "DELETE FROM pedidos"
+        tab.target = "ya_no_existe"
+        await workspace.loadTargets()
+        #expect(tab.target == "ya_no_existe")
+
+        let failing = ConnectionLibrary.fake(
+            profiles: MemoryStore([shop]),
+            manager: FakeManager(failure: .Timeout(seconds: 5))
+        )
+        await failing.load()
+        let offline = failing.workspace(for: shop)
+        offline.selectedTab?.target = "b"
+        await offline.loadTargets()
+        #expect(offline.errorMessage != nil)
+        #expect(offline.selectedTab?.target == "b")
+    }
+
+    @Test func alternatingWithAWrittenQueryReusesTheEmptyTab() async throws {
+        let workspace = await workspace(targets: ["a", "b", "c", "d"])
+        workspace.selectedTab?.text = "SELECT 1"
+        for database in ["b", "a", "c", "a", "d"] {
+            workspace.show(database: database)
+        }
+        #expect(workspace.tabs.count == 2)
+        #expect(workspace.selectedTab?.target == "d")
+        #expect(workspace.tabs.first?.target == "a")
+    }
+
     @Test func mongoGroupsCollectionsByDatabase() async {
         let workspace = await workspace(
             targets: ["admin.system.users", "tienda.pedidos", "tienda.pedidos.viejos"],
