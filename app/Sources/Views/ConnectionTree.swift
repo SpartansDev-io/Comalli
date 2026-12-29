@@ -69,6 +69,7 @@ private struct ConnectionRow: View {
         HStack {
             Label(profile.name, systemImage: profile.engine.symbolName)
                 .lineLimit(1)
+                .help(profile.name)
             Spacer()
             if profile.isProduction {
                 Text("PROD")

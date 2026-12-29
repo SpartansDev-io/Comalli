@@ -13,6 +13,7 @@ struct ResultGrid: NSViewRepresentable {
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.gridStyleMask = .solidVerticalGridLineMask
         table.rowHeight = 20
+        table.style = .fullWidth
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
         table.selectedText = { [weak coordinator = context.coordinator] rows in

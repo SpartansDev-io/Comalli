@@ -83,6 +83,8 @@ final class QueryWorkspace {
             errorMessage = nil
             revision += 1
         } catch {
+            page = nil
+            cursors = [nil]
             errorMessage = error.localizedDescription
         }
         elapsed = start.duration(to: .now)

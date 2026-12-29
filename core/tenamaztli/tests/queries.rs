@@ -88,7 +88,7 @@ async fn mysql_respects_the_limit_of_the_query_itself() {
     let session = Session::open(Engine::MySql, false).await.unwrap();
 
     let page = session
-        .run("SELECT table_name FROM information_schema.tables LIMIT 3 -- fin")
+        .run("SELECT table_name FROM information_schema.tables LIMIT 3; -- fin")
         .await
         .unwrap();
 
@@ -110,13 +110,18 @@ async fn mysql_writes_report_affected_rows() {
 
     let insert = "INSERT INTO escribible VALUES (1, '2026-12-28', 0xFF00), (2, NULL, NULL)";
     let written = session.run(insert).await.unwrap();
+    let updated = session
+        .run("WITH x AS (SELECT 1 AS id) UPDATE escribible JOIN x USING (id) SET foto = 0xFF01")
+        .await
+        .unwrap();
     let read = session.run("SELECT * FROM escribible ORDER BY id").await;
 
     assert_eq!(written.affected_rows, Some(2));
+    assert_eq!(updated.affected_rows, Some(1));
     assert_eq!(
         read.unwrap().rows,
         [
-            vec![text("1"), text("2026-12-28"), text("0xff00")],
+            vec![text("1"), text("2026-12-28"), text("0xff01")],
             vec![text("2"), None, None]
         ]
     );
@@ -146,6 +151,7 @@ async fn mysql_read_only_connection_cannot_be_tricked_into_writing() {
         "DELETE FROM protegida",
         "SET SESSION TRANSACTION READ WRITE",
         "/*! DELETE FROM protegida */",
+        "WITH x AS (SELECT 1) DELETE FROM protegida",
     ] {
         let outcome = reader.run(direct).await;
         assert_eq!(outcome, Err(ConnectionError::ReadOnly), "{direct}");
@@ -154,7 +160,6 @@ async fn mysql_read_only_connection_cannot_be_tricked_into_writing() {
         "SELECT 1; DELETE FROM protegida",
         "SELECT 1) LIMIT 1; DELETE FROM protegida; (SELECT 1",
         "SHOW TABLES; DELETE FROM protegida",
-        "WITH x AS (SELECT 1) DELETE FROM protegida",
         "SELECT borra()",
         "SELECT 1 INTO OUTFILE '/tmp/comalli'",
     ] {

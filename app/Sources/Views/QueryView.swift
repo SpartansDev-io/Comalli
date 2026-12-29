@@ -11,7 +11,7 @@ struct QueryView: View {
                 controls
                 CodeEditor(text: $workspace.text)
             }
-            .frame(minHeight: 100, idealHeight: 180)
+            .frame(minHeight: 160)
             VStack(spacing: 0) {
                 results.frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()

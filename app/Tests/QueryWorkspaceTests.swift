@@ -56,5 +56,6 @@ struct QueryWorkspaceTests {
         #expect(workspace.errorMessage?.contains("sin red") == true)
         #expect(!library.status(of: shop.id).isConnected)
         #expect(!workspace.isRunning)
+        #expect(workspace.page == nil && !workspace.hasPreviousPage)
     }
 }
