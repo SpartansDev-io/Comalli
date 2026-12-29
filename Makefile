@@ -1,11 +1,14 @@
 SUPPRESSIONS := swiftlint:disable|\#!?\[(allow|expect)\(
+XCODEBUILD := xcodebuild -quiet -project app/Comalli.xcodeproj -scheme Comalli \
+	-destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData
 
-.PHONY: lint lint-suppressions lint-rust lint-swift format test test-integration
+.PHONY: lint lint-suppressions lint-rust lint-swift format
+.PHONY: test test-integration test-app xcframework project
 
 lint: lint-suppressions lint-rust lint-swift
 
 lint-suppressions:
-	! grep -rnE '$(SUPPRESSIONS)' app/Sources core/*/src
+	! grep -rnE '$(SUPPRESSIONS)' app/Sources app/Tests core/*/src core/*/tests
 
 lint-rust:
 	cd core && cargo fmt --all --check
@@ -24,3 +27,12 @@ test-integration:
 	docker compose up --detach --wait
 	cd core && cargo test --package tenamaztli --test integration --locked -- --ignored --test-threads=1; \
 		status=$$?; cd .. && docker compose down; exit $$status
+
+xcframework:
+	./scripts/build-xcframework.sh
+
+project: xcframework
+	xcodegen generate --quiet --spec app/project.yml
+
+test-app: project
+	$(XCODEBUILD) test
