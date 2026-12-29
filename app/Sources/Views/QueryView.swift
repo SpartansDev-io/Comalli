@@ -7,7 +7,6 @@ struct QueryView: View {
     @Environment(ConnectionLibrary.self) private var library
     @State private var showsHistory = false
     @State private var editedCell: EditedCell?
-    @State private var document: OpenDocument?
 
     var body: some View {
         VSplitView {
@@ -24,6 +23,10 @@ struct QueryView: View {
             }
             .frame(minHeight: 160)
             VStack(spacing: 0) {
+                if tab.isFiltering || !tab.refinement.filters.isEmpty {
+                    FilterBar(tab: tab, engine: engine)
+                    Divider()
+                }
                 results
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(tab.isRunning ? 0.4 : 1)
@@ -47,16 +50,17 @@ struct QueryView: View {
                 tab.edit($0, row: cell.row, column: cell.column)
             }
         }
-        .sheet(item: $document) { document in
+        .sheet(item: $tab.document) { document in
             RowViewer(document: document) { try await tab.save($0, over: document) }
         }
+        .sheet(isPresented: $tab.plan.isPresent()) { PlanSheet(plan: tab.plan ?? "") }
         .confirmationDialog(
             "¿Ejecutar esta sentencia?",
             isPresented: $tab.unconfirmed.isPresent(),
             presenting: tab.unconfirmed
         ) { query in
             Button("Ejecutar de todos modos", role: .destructive) {
-                Task { await tab.execute(query.text) }
+                Task { await tab.execute(query.statements) }
             }
         } message: { query in
             Text("\(query.warning)\n\n\(query.text.prefix(300))")
@@ -82,6 +86,13 @@ struct QueryView: View {
                 TargetPicker(workspace: workspace, tab: tab)
             }
             Spacer()
+            if engine.dialect != nil {
+                Button("Ver plan", systemImage: "list.bullet.indent") {
+                    reporting { try await tab.explain() }
+                }
+                .disabled(tab.isRunning)
+                .help("Cómo ejecutará el servidor la consulta, sin ejecutarla (⇧⌘E)")
+            }
             Button("Historial", systemImage: "clock") { showsHistory = true }
                 .keyboardShortcut(shortcut("y"))
                 .help("Historial y favoritas (⌘Y)")
@@ -98,7 +109,7 @@ struct QueryView: View {
                     Task { await tab.run() }
                 }
                 .keyboardShortcut(shortcut(.return))
-                .help("Ejecutar la selección o la sentencia del cursor (⌘↩)")
+                .help("Ejecutar la selección o la sentencia del cursor (⌘↩). Todas: ⇧⌘↩")
             }
         }
         .padding(8)
@@ -127,20 +138,54 @@ struct QueryView: View {
             openEditor: { row, column in
                 reporting {
                     if try await tab.editMode(row: row, column: column) == .document {
-                        document = try await tab.document(at: row)
+                        tab.document = try await tab.document(at: row)
                     } else {
                         editedCell = tab.cell(row: row, column: column)
                     }
                 }
             },
             openRow: { row in
-                reporting { document = try await tab.document(at: row) }
+                reporting { tab.document = try await tab.document(at: row) }
             },
             rowTitle: (isReadOnly ? "Ver " : "Editar ")
                 + (engine == .redis ? "contenido completo…" : "fila como JSON…"),
             clear: engine == .redis ? nil : clearCell,
-            isReadOnly: isReadOnly
+            isReadOnly: isReadOnly,
+            rows: rowActions
         )
+    }
+
+    private var rowActions: ResultGrid.RowActions {
+        ResultGrid.RowActions(
+            selectionChanged: { tab.selectedRows = $0 },
+            toggleDeletion: { rows in reporting { try await tab.toggleDeletion(of: rows) } },
+            insert: { reporting { try await tab.startInserting() } },
+            duplicate: engine == .redis ? nil : duplicate,
+            copy: { rows, kind in
+                reporting { NSPasteboard.general.replace(with: try tab.text(of: rows, as: kind)) }
+            },
+            canCopyAsInsert: tab.page?.editable != nil,
+            sort: engine == .redis ? nil : sort,
+            canFilter: tab.canFilter,
+            canExclude: engine != .redis,
+            filter: { row, column, excludes in
+                Task { await tab.filter(row: row, column: column, excludes: excludes) }
+            },
+            showFilters: { tab.isFiltering = true },
+            reference: tab.reference,
+            follow: { row, column in Task { await tab.followReference(row: row, column: column) } },
+            turnPage: { isForward in
+                Task { isForward ? await tab.showNextPage() : await tab.showPreviousPage() }
+            }
+        )
+    }
+
+    private func duplicate(row: Int) {
+        reporting { try await tab.startDuplicating(row: row) }
+    }
+
+    private func sort(by column: String) {
+        Task { await tab.toggleSort(by: column) }
     }
 
     private func clearCell(row: Int, column: Int) {
@@ -160,7 +205,7 @@ struct QueryView: View {
             case .window:
                 editedCell = tab.cell(row: row, column: column)
             case .document:
-                document = try await tab.document(at: row)
+                tab.document = try await tab.document(at: row)
             }
         } catch {
             library.errorMessage = error.localizedDescription
@@ -206,6 +251,7 @@ struct QueryView: View {
                 revision: tab.revision,
                 position: tab.position,
                 pending: tab.pending,
+                sort: tab.refinement.sort,
                 actions: gridActions
             )
         } else {
@@ -215,47 +261,5 @@ struct QueryView: View {
                 description: Text("Ejecuta la consulta con ⌘↩.")
             )
         }
-    }
-}
-
-private struct PageBar: View {
-    let tab: QueryTab
-    let export: () -> Void
-
-    var body: some View {
-        HStack {
-            if let page = tab.page, page.affectedRows == nil {
-                Text("Página \(tab.pageNumber), \(rowCount(page)), \(formattedElapsed)")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            if let notice = tab.notice {
-                Text(notice)
-            }
-            Spacer()
-            Button("Exportar todo a CSV", systemImage: "square.and.arrow.up", action: export)
-                .disabled(tab.isRunning || !tab.canReadAgain)
-                .help("Exportar todo el resultado a CSV")
-            Button("Página anterior", systemImage: "chevron.left") {
-                Task { await tab.showPreviousPage() }
-            }
-            .disabled(tab.isRunning || !tab.hasPreviousPage)
-            Button("Página siguiente", systemImage: "chevron.right") {
-                Task { await tab.showNextPage() }
-            }
-            .disabled(tab.isRunning || !tab.hasNextPage)
-        }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .font(.callout)
-        .padding(8)
-    }
-
-    private func rowCount(_ page: QueryPage) -> String {
-        page.rows.count == 1 ? "1 fila" : "\(page.rows.count) filas"
-    }
-
-    private var formattedElapsed: String {
-        tab.elapsed.formatted(.units(allowed: [.seconds, .milliseconds], width: .narrow))
     }
 }

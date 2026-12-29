@@ -24,6 +24,7 @@ struct CodeEditor: NSViewRepresentable {
             coordinator?.takeFocusIfNeeded(textView)
         }
         textView.delegate = context.coordinator
+        textView.dialect = { [weak coordinator = context.coordinator] in coordinator?.editor.syntax }
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
@@ -190,6 +191,7 @@ struct CodeEditor: NSViewRepresentable {
 final class FocusReportingTextView: NSTextView {
     var focused: (() -> Void)?
     var attached: ((NSTextView) -> Void)?
+    var dialect: (() -> SqlDialect?)?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

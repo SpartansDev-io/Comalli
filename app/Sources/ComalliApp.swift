@@ -18,11 +18,14 @@ struct ComalliApp: App {
         .commands {
             CommandGroup(replacing: .saveItem) {}
             TextEditingCommands()
+            WorkspaceCommands()
             CommandGroup(replacing: .importExport) {
                 Button("Importar conexiones…") { ConnectionTransfer.importConnections(into: library) }
                 Button("Exportar conexiones…") { ConnectionTransfer.exportConnections(of: library) }
             }
         }
+        Window("Atajos de teclado", id: ShortcutsView.windowID) { ShortcutsView() }
+            .windowResizability(.contentSize)
     }
 }
 

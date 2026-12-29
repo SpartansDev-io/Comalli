@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Aparece cuando hay celdas cambiadas sin guardar.
+/// Aparece cuando hay celdas cambiadas o filas por borrar.
 struct PendingBar: View {
     let tab: QueryTab
     let allowsPreview: Bool
@@ -42,6 +42,14 @@ struct PendingBar: View {
     }
 
     private var summary: String {
+        let deleted = tab.pending.deleted.count
+        let deletions = deleted == 1 ? "1 fila por borrar" : "\(deleted) filas por borrar"
+        return [tab.pending.cellCount == 0 ? nil : changes, deleted == 0 ? nil : deletions]
+            .compactMap(\.self)
+            .joined(separator: ", ")
+    }
+
+    private var changes: String {
         let cells = tab.pending.cellCount
         let rows = tab.pending.rows.count
         return (cells == 1 ? "1 cambio" : "\(cells) cambios") + (rows == 1 ? " en 1 fila" : " en \(rows) filas")

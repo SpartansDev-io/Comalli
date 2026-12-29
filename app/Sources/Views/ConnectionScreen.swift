@@ -26,6 +26,10 @@ struct ConnectionScreen: View {
                 ConnectionDetail(profile: profile)
             }
         }
+        .sheet(item: Bindable(library.workspace(for: profile)).sheet) { sheet in
+            WorkspaceSheetView(workspace: library.workspace(for: profile), sheet: sheet)
+        }
+        .focusedSceneValue(\.workspace, library.workspace(for: profile))
         .navigationTitle(profile.name)
         .navigationSubtitle(library.status(of: profile.id).label)
         .toolbar {

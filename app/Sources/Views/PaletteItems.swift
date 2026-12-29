@@ -8,6 +8,7 @@ struct PaletteItems {
     let select: (UUID) -> Void
     let createConnection: @MainActor @Sendable () -> Void
     let createProject: @MainActor @Sendable () -> Void
+    let showShortcuts: @MainActor () -> Void
 
     func all() -> [PaletteItem] {
         let profile = library.profile(id: selectedID)
@@ -17,7 +18,20 @@ struct PaletteItems {
             + connections
             + (workspace.map(databases) ?? [])
             + (workspace.map(tables) ?? [])
+            + (workspace.map(objects) ?? [])
             + (workspace.map(favorites) ?? [])
+            + [shortcuts, version]
+    }
+
+    private var shortcuts: PaletteItem {
+        PaletteItem(id: "atajos", title: "Atajos de teclado", detail: "", symbol: "keyboard", action: showShortcuts)
+    }
+
+    private var version: PaletteItem {
+        let version = Bundle.main.shortVersion
+        return PaletteItem(id: "version", title: "Versión \(version)", detail: "Copiar", symbol: "info.circle") {
+            NSPasteboard.general.replace(with: "Comalli \(version)")
+        }
     }
 
     private var connections: [PaletteItem] {
@@ -122,6 +136,19 @@ struct PaletteItems {
                 ) {
                     Task { await workspace.browse(table, in: target) }
                 }
+            }
+        }
+    }
+
+    private func objects(of workspace: Workspace) -> [PaletteItem] {
+        workspace.objects.sorted { $0.key < $1.key }.flatMap { database, objects in
+            objects.map { object in
+                PaletteItem(
+                    id: "objeto-\(database)-\(object.kind)-\(object.displayName)-\(object.table ?? "")",
+                    title: object.displayName,
+                    detail: database,
+                    symbol: object.kind.symbolName
+                ) { workspace.sheet = .object(object, database: database) }
             }
         }
     }

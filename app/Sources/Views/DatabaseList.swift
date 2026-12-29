@@ -39,6 +39,11 @@ private struct DatabaseBranch: View {
                 CollectionList(workspace: workspace, node: node, search: hasMatches ? search : "")
             } else {
                 TableList(workspace: workspace, database: node.name, search: hasMatches ? search : "")
+                if !hasMatches {
+                    DisclosureGroup("Vistas, rutinas y triggers") {
+                        ObjectList(workspace: workspace, database: node.name)
+                    }
+                }
             }
         } label: {
             Label(
@@ -126,7 +131,7 @@ private struct TableLabel: View {
 }
 
 /// Lee lo que falta al aparecer y, si falla, ofrece repetirlo.
-private struct LoadingRow: View {
+struct LoadingRow: View {
     let errorMessage: String?
     let load: () async -> Void
 

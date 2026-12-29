@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(ConnectionLibrary.self) private var library
+    @Environment(\.openWindow) private var openWindow
     @State private var selection: SidebarItem?
     @State private var editedProfile: ConnectionProfile?
     @State private var projectAction: ProjectAction?
@@ -43,13 +44,20 @@ struct ContentView: View {
                 .keyboardShortcut("k")
                 .help("Paleta de comandos (⌘K)")
         }
+        .background {
+            // El mismo atajo de otros clientes.
+            Button("Buscar") { showsPalette = true }
+                .keyboardShortcut("p")
+                .hidden()
+        }
         .sheet(isPresented: $showsPalette) {
             CommandPalette(items: PaletteItems(
                 library: library,
                 selectedID: selection?.connectionID,
                 select: { selection = .connection($0) },
                 createConnection: createConnection,
-                createProject: { projectAction = .create }
+                createProject: { projectAction = .create },
+                showShortcuts: { openWindow(id: ShortcutsView.windowID) }
             ).all())
         }
         .sheet(item: $editedProfile) { ConnectionForm(profile: $0) }

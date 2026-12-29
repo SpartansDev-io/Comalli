@@ -27,6 +27,13 @@ final class Workspace {
     private(set) var schemas: [String: [TableInfo]] = [:]
     private(set) var schemaErrors: [String: String] = [:]
     var pinnedDatabases: Set<String> = []
+    /// Procedimientos, triggers y demás, por base de datos.
+    var objects: [String: [DatabaseObject]] = [:]
+    var objectErrors: [String: String] = [:]
+    /// Prefijos de las keys de Redis. Nada hasta leerlos.
+    private(set) var keyGroups: [String]?
+    var sheet: WorkspaceSheet?
+    private(set) var closedTabs: [SavedTab] = []
     private(set) var isInTransaction = false
     /// Cambia con cada consulta: la inactividad deshace la transacción.
     private(set) var activity = 0
@@ -130,6 +137,12 @@ final class Workspace {
         selectedTabID = saved.id
     }
 
+    func reopenTab() {
+        guard let saved = closedTabs.popLast() else { return }
+        tabs.append(QueryTab(saved, workspace: self))
+        selectedTabID = saved.id
+    }
+
     /// Lleva a una pestaña de esa base. Nunca cambia el destino de una consulta ya
     /// escrita, que podría acabar ejecutándose en la base equivocada.
     func show(database: String) {
@@ -151,6 +164,9 @@ final class Workspace {
         guard !tab.isBlockedByEdits() else { return selectedTabID = tab.id }
         tab.cancel()
         tabs.remove(at: index)
+        if !tab.text.trimmed.isEmpty {
+            closedTabs = closedTabs.suffix(9) + [tab.saved]
+        }
         guard panes.contains(tab.id) else { return }
         panes.removeAll { $0 == tab.id }
         needsEditorFocus = true
@@ -171,6 +187,9 @@ final class Workspace {
         targets = []
         schemas = [:]
         schemaErrors = [:]
+        objects = [:]
+        objectErrors = [:]
+        keyGroups = nil
     }
 
     func holdsCredentials(_ text: String) -> Bool {
@@ -183,6 +202,11 @@ final class Workspace {
 extension Workspace {
     func loadTargets() async {
         do {
+            guard profile.engine != .redis else {
+                keyGroups = try await library?.targets(of: profile) ?? []
+                errorMessage = nil
+                return
+            }
             targets = try await library?.targets(of: profile) ?? []
             errorMessage = nil
         } catch {
@@ -194,6 +218,8 @@ extension Workspace {
     func forgetSchema(of target: String) {
         schemas[target] = nil
         schemaErrors[target] = nil
+        objects[target] = nil
+        objectErrors[target] = nil
     }
 
     func loadTargetsIfNeeded(for tab: QueryTab) async throws {
@@ -285,7 +311,7 @@ extension Workspace {
             query.trimmed.uppercased().hasPrefix($0)
         }
         if let target, changesSchema {
-            schemas[target] = nil
+            forgetSchema(of: target)
         }
     }
 

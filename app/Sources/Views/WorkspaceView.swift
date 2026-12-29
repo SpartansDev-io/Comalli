@@ -28,7 +28,8 @@ struct WorkspaceView: View {
         // Pudo vencer mientras se veía otra conexión.
         .task { await workspace.refreshTransaction() }
         .task(id: isConnected) {
-            if isConnected {
+            // Los grupos de Redis recorren keys: solo se leen al abrirlos.
+            if isConnected && workspace.profile.engine != .redis {
                 await workspace.loadTargets()
             }
         }

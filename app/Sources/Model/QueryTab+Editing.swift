@@ -33,6 +33,9 @@ extension QueryTab {
             let changes = cells.map { CellValue(column: page.columns[$0.key], value: $0.value) }
             statements.append(try editable.sql(setting: changes))
         }
+        for row in pending.deleted.sorted() {
+            statements.append(try await workspace.editableRow(row, of: page).deletionSQL())
+        }
         return statements
     }
 
@@ -63,6 +66,14 @@ extension QueryTab {
                 cells: changes
             ))
             pending.discard(row: row)
+        }
+        if !pending.deleted.isEmpty {
+            try await workspace.delete(DeleteRequest(
+                id: UUID().uuidString,
+                target: executedTarget,
+                rowIds: pending.deleted.sorted().map { page.rowIds[$0] }
+            ))
+            pending.discardDeletions()
         }
     }
 
@@ -103,8 +114,11 @@ extension QueryTab {
         guard let workspace, let page else { throw ConnectionError.NotConnected }
         let original = document.content.text
         try await whileRunning {
+            guard let index = document.row else {
+                return try await insert(edited, over: document, in: workspace)
+            }
             if workspace.profile.engine.dialect != nil {
-                let row = try await workspace.editableRow(document.row, of: page)
+                let row = try await workspace.editableRow(index, of: page)
                 if let sql = try row.sql(from: original, to: edited) {
                     try await workspace.save(statements: [sql], target: executedTarget)
                 }
@@ -112,7 +126,7 @@ extension QueryTab {
                 try await workspace.save(DocumentChange(
                     id: UUID().uuidString,
                     target: executedTarget,
-                    rowId: page.rowIds[document.row],
+                    rowId: page.rowIds[index],
                     original: original,
                     edited: edited
                 ))

@@ -8,6 +8,7 @@ struct ResultGrid: NSViewRepresentable {
     /// Al recargar las mismas filas se conserva el desplazamiento.
     let position: Int
     let pending: PendingEdits
+    let sort: ColumnSort?
     let actions: Actions
 
     struct Actions {
@@ -21,6 +22,26 @@ struct ResultGrid: NSViewRepresentable {
         /// Nada en Redis, que no tiene valores nulos.
         let clear: (@MainActor (_ row: Int, _ column: Int) -> Void)?
         let isReadOnly: Bool
+        let rows: RowActions
+    }
+
+    /// Lo que se hace con filas enteras o con el resultado.
+    struct RowActions {
+        let selectionChanged: @MainActor (IndexSet) -> Void
+        let toggleDeletion: @MainActor (IndexSet) -> Void
+        let insert: @MainActor () -> Void
+        /// Nada en Redis: sus keys se copian con otro nombre al crearlas.
+        let duplicate: (@MainActor (_ row: Int) -> Void)?
+        let copy: @MainActor (IndexSet, CopyKind) -> Void
+        let canCopyAsInsert: Bool
+        let sort: (@MainActor (_ column: String) -> Void)?
+        let canFilter: @MainActor (_ row: Int, _ column: Int) -> Bool
+        let canExclude: Bool
+        let filter: @MainActor (_ row: Int, _ column: Int, _ excludes: Bool) -> Void
+        let showFilters: @MainActor () -> Void
+        let reference: @MainActor (_ column: Int) -> ColumnReference?
+        let follow: @MainActor (_ row: Int, _ column: Int) -> Void
+        let turnPage: @MainActor (_ isForward: Bool) -> Void
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -36,8 +57,8 @@ struct ResultGrid: NSViewRepresentable {
         table.target = context.coordinator
         table.doubleAction = #selector(Coordinator.editClickedCell)
         table.menu = context.coordinator.makeMenu()
-        table.editSelectedRow = { [weak coordinator = context.coordinator] in
-            coordinator?.editSelectedRow()
+        table.keyAction = { [weak coordinator = context.coordinator] in
+            coordinator?.perform($0) ?? false
         }
         table.selectedText = { [weak coordinator = context.coordinator] rows in
             coordinator?.tabSeparated(rows) ?? ""
@@ -55,6 +76,7 @@ struct ResultGrid: NSViewRepresentable {
         context.coordinator.actions = actions
         context.coordinator.show(page, revision: revision, position: position, in: table)
         context.coordinator.show(pending)
+        context.coordinator.show(sort)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -83,6 +105,7 @@ struct ResultGrid: NSViewRepresentable {
         private var position: Int?
         private(set) weak var table: NSTableView?
         var actions: Actions?
+        private var sort: ColumnSort?
         /// La celda donde se está escribiendo.
         var editing: OpenField?
 
@@ -119,6 +142,28 @@ struct ResultGrid: NSViewRepresentable {
                     fill(cell, row: row, column: column)
                 }
             }
+        }
+
+        func show(_ sort: ColumnSort?) {
+            guard let table else { return }
+            self.sort = sort
+            for (index, name) in columns.enumerated() {
+                let position = table.column(withIdentifier: .init(String(index)))
+                guard table.tableColumns.indices.contains(position) else { continue }
+                let symbol = sort?.isDescending == true ? "NSDescendingSortIndicator" : "NSAscendingSortIndicator"
+                let image = sort?.column == name ? NSImage(named: symbol) : nil
+                table.setIndicatorImage(image, in: table.tableColumns[position])
+            }
+        }
+
+        func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
+            guard let column = Int(tableColumn.identifier.rawValue), columns.indices.contains(column) else { return }
+            actions?.rows.sort?(columns[column])
+        }
+
+        func tableViewSelectionDidChange(_ notification: Notification) {
+            guard let table else { return }
+            actions?.rows.selectionChanged(table.selectedRowIndexes)
         }
 
         /// El índice de los datos: las columnas se pueden reordenar en la tabla.
@@ -163,9 +208,11 @@ struct ResultGrid: NSViewRepresentable {
             let isChanged = pending.value(row: row, column: column) != nil
             cell.stringValue = value ?? "NULL"
             cell.textColor = value == nil ? .tertiaryLabelColor : .labelColor
-            cell.toolTip = isChanged ? "Antes: \(rows[row][column] ?? "NULL")" : value
-            cell.drawsBackground = isChanged
-            cell.backgroundColor = .systemYellow.withAlphaComponent(0.35)
+            let isDeleted = pending.deleted.contains(row)
+            let previous = isChanged ? "Antes: \(rows[row][column] ?? "NULL")" : value
+            cell.toolTip = isDeleted ? "Se borrará al guardar" : previous
+            cell.drawsBackground = isChanged || isDeleted
+            cell.backgroundColor = (isDeleted ? NSColor.systemRed : .systemYellow).withAlphaComponent(0.35)
         }
 
         /// El índice identifica la columna porque los nombres se pueden repetir.
@@ -190,22 +237,45 @@ struct ResultGrid: NSViewRepresentable {
     }
 }
 
+/// Teclas que solo valen con la tabla enfocada.
+enum GridKey {
+    case edit, delete, viewRow, previousPage, nextPage, filter
+
+    init?(_ event: NSEvent) {
+        let hasCommand = event.modifierFlags.contains(.command)
+        switch (event.specialKey, event.charactersIgnoringModifiers) {
+        case (.leftArrow, _) where hasCommand: self = .previousPage
+        case (.rightArrow, _) where hasCommand: self = .nextPage
+        case (.delete, _), (.deleteForward, _), (.backspace, _): self = .delete
+        case (_, "\r"): self = .edit
+        case (_, " "): self = .viewRow
+        default: return nil
+        }
+    }
+}
+
 final class CopyableTableView: NSTableView {
     var selectedText: ((IndexSet) -> String)?
-    var editSelectedRow: (() -> Void)?
+    /// Dice si la tecla se aprovechó.
+    var keyAction: ((GridKey) -> Bool)?
 
-    /// Intro edita la fila elegida, como el doble clic.
     override func keyDown(with event: NSEvent) {
-        if event.charactersIgnoringModifiers == "\r", selectedRowIndexes.count == 1 {
-            editSelectedRow?()
-        } else {
-            super.keyDown(with: event)
+        guard let key = GridKey(event), keyAction?(key) == true else {
+            return super.keyDown(with: event)
         }
+    }
+
+    /// ⌘F abre los filtros aquí y la búsqueda de texto en el editor.
+    override func performTextFinderAction(_ sender: Any?) {
+        _ = keyAction?(.filter)
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        item.action == #selector(performTextFinderAction) || super.validateUserInterfaceItem(item)
     }
 
     @objc func copy(_ sender: Any?) {
         guard let selectedText, !selectedRowIndexes.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(selectedText(selectedRowIndexes), forType: .string)
+        NSPasteboard.general.replace(with: selectedText(selectedRowIndexes))
     }
 }

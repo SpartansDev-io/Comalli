@@ -5,14 +5,18 @@ extension Workspace {
         guard !profile.isReadOnly else { throw CellEditError.readOnly }
         guard let table = page.editable, let dialect = profile.engine.dialect else { throw CellEditError.notATable }
         await loadSchema(of: table.database)
-        let columns = schemas[table.database]?
-            .first { $0.name == table.name && $0.schema == table.schema }?.columns ?? []
+        let columns = columns(of: table)
         return try EditableRow(
             cells: page.rows[index],
             table: table,
             keyColumns: columns.filter(\.isPrimaryKey).map(\.name),
             dialect: dialect
         )
+    }
+
+    func columns(of table: EditableTable) -> [ColumnInfo] {
+        schemas[table.database]?
+            .first { $0.name == table.name && $0.schema == table.schema }?.columns ?? []
     }
 
     func editMode(row: Int, column: Int, of page: QueryPage) async throws -> CellEditMode {
@@ -56,6 +60,16 @@ extension Workspace {
             try await endTransaction(commit: true)
         }
         statements.forEach { didExecute($0, target: target) }
+    }
+
+    func insert(_ request: InsertRequest) async throws {
+        guard let library else { throw ConnectionError.NotConnected }
+        try await library.insert(request, on: profile)
+    }
+
+    func delete(_ request: DeleteRequest) async throws {
+        guard let library else { throw ConnectionError.NotConnected }
+        try await library.delete(request, on: profile)
     }
 
     func save(_ change: RowChange) async throws {

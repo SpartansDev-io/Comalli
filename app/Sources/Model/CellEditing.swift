@@ -8,6 +8,9 @@ enum CellEditError: LocalizedError, Equatable {
     case fixed(String)
     case rowNotUpdated
     case pendingChanges
+    case openTransaction
+    case truncated
+    case notRepeatable
 
     var errorDescription: String? {
         switch self {
@@ -25,6 +28,12 @@ enum CellEditError: LocalizedError, Equatable {
             "No se cambió ninguna fila. Puede que ya no exista o que ya tuviera ese valor."
         case .pendingChanges:
             "Guarda o descarta primero los cambios de la tabla."
+        case .openTransaction:
+            "Hay una transacción abierta: confírmala o deshazla antes de cambiar la estructura."
+        case .truncated:
+            "Hay celdas recortadas por su tamaño: así se perdería parte del dato."
+        case .notRepeatable:
+            "Tiene valores binarios o demasiado grandes y no se puede duplicar desde aquí."
         }
     }
 }
@@ -67,7 +76,9 @@ struct EditedCell: Identifiable, Equatable {
 struct PendingEdits: Equatable {
     private(set) var rows: [Int: [Int: String?]] = [:]
 
-    var isEmpty: Bool { rows.isEmpty }
+    private(set) var deleted: Set<Int> = []
+
+    var isEmpty: Bool { rows.isEmpty && deleted.isEmpty }
     var cellCount: Int { rows.values.reduce(0) { $0 + $1.count } }
 
     /// Nada, si la celda no cambió; `.some(nil)`, si pasó a NULL.
@@ -84,6 +95,18 @@ struct PendingEdits: Equatable {
             cells.updateValue(value, forKey: column)
         }
         rows[row] = cells.isEmpty ? nil : cells
+        deleted.remove(row)
+    }
+
+    /// Si ya estaban todas marcadas, las desmarca.
+    mutating func toggleDeletion(of selection: Set<Int>) {
+        guard !selection.isSubset(of: deleted) else { return deleted.subtract(selection) }
+        deleted.formUnion(selection)
+        selection.forEach { rows[$0] = nil }
+    }
+
+    mutating func discardDeletions() {
+        deleted = []
     }
 
     mutating func discard(row: Int) {
@@ -114,6 +137,10 @@ struct EditableRow: Equatable, Sendable {
         self.key = key.map { CellValue(column: $0.0.name, value: $0.1) }
     }
 
+    func deletionSQL() -> String {
+        deleteRowSql(table: table, key: key, dialect: dialect)
+    }
+
     func sql(setting changes: [CellValue]) throws -> String {
         let binary = Set(table.columns.filter(\.isBinary).map(\.name))
         guard !changes.contains(where: { binary.contains($0.column) }) else {
@@ -136,10 +163,15 @@ struct EditableRow: Equatable, Sendable {
 /// Fila completa abierta en su ventana.
 struct OpenDocument: Identifiable {
     let id = UUID()
-    let row: Int
+    /// Nada si es una fila nueva.
+    let row: Int?
     let content: RowDocument
     /// Por qué no se puede editar, si es el caso.
     let obstacle: String?
+    /// De una fila nueva en SQL solo se envía lo que no quedó igual que aquí: lo
+    /// demás toma su valor por defecto.
+    var baseline = ""
 
+    var isNew: Bool { row == nil }
     var isJSON: Bool { content.format == .json }
 }

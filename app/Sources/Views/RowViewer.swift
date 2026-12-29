@@ -20,6 +20,9 @@ struct RowViewer: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if document.isNew {
+                Text("Nueva fila").font(.headline).padding(8)
+            }
             CodeEditor(
                 text: $text,
                 isEditable: isEditable && !isSaving,
@@ -51,8 +54,7 @@ struct RowViewer: View {
     private var actions: some View {
         HStack {
             Button("Copiar") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
+                NSPasteboard.general.replace(with: text)
             }
             if isEditable {
                 if document.isJSON {
@@ -75,7 +77,7 @@ struct RowViewer: View {
                     Task { await submit() }
                 }
                 .keyboardShortcut("s")
-                .disabled(!isChanged || problem != nil || isSaving)
+                .disabled(!(isChanged || document.isNew) || problem != nil || isSaving)
                 .help("Guardar (⌘S)")
             }
         }

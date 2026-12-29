@@ -6,18 +6,31 @@ extension QueryRequest {
         text: String,
         target: String?,
         cursor: String? = nil,
-        transaction: TransactionMode = .current
+        transaction: TransactionMode = .current,
+        refinement: Refinement = .none
     ) {
         self.init(
             id: UUID().uuidString,
             text: text,
             target: target,
             cursor: cursor,
-            transaction: transaction
+            transaction: transaction,
+            refinement: refinement
         )
     }
 
     func requiringTransaction() -> QueryRequest {
-        QueryRequest(id: id, text: text, target: target, cursor: cursor, transaction: .required)
+        QueryRequest(
+            id: id,
+            text: text,
+            target: target,
+            cursor: cursor,
+            transaction: .required,
+            refinement: refinement
+        )
     }
+}
+
+extension Refinement {
+    static let none = Refinement(filters: [], sort: nil)
 }

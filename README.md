@@ -16,6 +16,17 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
   Los cambios quedan marcados hasta que los guardas o los descartas. En SQL puedes
   ver antes las sentencias; la consulta debe salir de una sola tabla e incluir su
   clave primaria.
+- Agregar, duplicar y borrar filas, documentos y keys. Lo que se borra queda en rojo
+  hasta guardar.
+- Clic en un encabezado para ordenar y filtros por columna, que se resuelven en el
+  servidor. Desde una llave foránea se salta a la fila relacionada.
+- Estructura de cada tabla: columnas, índices y llaves foráneas (en MongoDB,
+  índices). Muestra el SQL antes de aplicarlo.
+- Vistas, procedimientos, funciones, triggers y eventos, para ver, crear, editar y
+  borrar su código.
+- Keys de Redis agrupadas por prefijo y filtro por tipo.
+- Copiar filas como JSON, CSV, Markdown o `INSERT`; dar formato al SQL y ver el
+  plan de ejecución.
 - Fila, documento o key completa editable, con validación de JSON. En MongoDB y
   Redis, si alguien más cambió el dato, se avisa y no se guarda.
 - En Redis se editan el nombre, el valor y el TTL (`90 s`, `15 m`, `2 h`, `7 d`, o
@@ -42,10 +53,14 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
 | `Intro`     | Edita la fila elegida; `Tab` pasa a la celda siguiente      |
 | `⌘S`        | Guarda las celdas cambiadas o la fila abierta               |
 | `⌘N`, `⇧⌘N` | Crea una conexión o un proyecto                             |
-| `⌘F`        | Busca en el editor                                          |
+| `⌘F`        | Busca en el editor o, con la tabla enfocada, filtra         |
+| `⌘I`, `⌫`   | Agrega una fila o marca las elegidas para borrar            |
+| `⌘R`        | Recarga                                                     |
+| `⇧⌘F`, `⌘/` | Da formato o comenta                                        |
 | `⌘C`        | Copia las filas seleccionadas                               |
 
-El doble clic en el árbol conecta.
+La lista completa está en **Ayuda > Atajos de teclado**. El doble clic en el árbol
+conecta.
 
 ## Instalar
 
@@ -90,10 +105,10 @@ Las reglas del proyecto y la estructura del repositorio están en
 
 ## Publicar una versión
 
-Actualiza `MARKETING_VERSION` en `app/project.yml`, haz commit y crea el tag:
+Actualiza `MARKETING_VERSION` en `app/project.yml` y `version` en `core/Cargo.toml`, haz commit y crea el tag:
 
 ```sh
-git tag v0.0.1 && git push origin v0.0.1
+git tag v0.0.2 && git push origin v0.0.2
 ```
 
 GitHub Actions compila la app y publica el `.zip` en un Release. El build de
@@ -101,6 +116,10 @@ macOS corre solo con tags `v*`.
 
 ## Límites conocidos
 
+- MySQL no puede deshacer cambios de estructura. Los de una tabla van en un solo
+  `ALTER TABLE`, que se aplica completo o nada. Al editar una rutina se borra y se
+  vuelve a crear: si falla se restaura, pero puede perder los permisos dados a
+  otros usuarios.
 - Cada consulta se corta a los 30 s. Una escritura cortada puede terminar de
   ejecutarse en el servidor.
 - Colores y sugerencias se apagan en textos de más de 50,000 caracteres.

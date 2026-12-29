@@ -2318,7 +2318,7 @@ dependencies = [
 
 [[package]]
 name = "tenamaztli"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "async-trait",
  "bson",
@@ -2686,7 +2686,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "uniffi",
 ]

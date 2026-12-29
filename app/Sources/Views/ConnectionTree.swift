@@ -28,11 +28,12 @@ struct ConnectionTree: View {
         .searchable(text: $search, placement: .sidebar, prompt: "Base, tabla…")
         .contextMenu(forSelectionType: SidebarItem.self) { items in
             if let item = items.first, let profile = library.profile(id: item.connectionID) {
-                SidebarMenu(item: item, profile: profile, edit: edit, delete: delete)
+                SidebarMenu(selection: $selection, item: item, profile: profile, edit: edit, delete: delete)
             }
         } primaryAction: { items in
             items.first.map(open)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { VersionLabel() }
         .overlay {
             if library.isLoaded && library.profiles.isEmpty && library.projects.isEmpty {
                 ContentUnavailableView {
@@ -57,74 +58,8 @@ struct ConnectionTree: View {
             Task { await library.connect(profile) }
         case .database:
             expanded.formSymmetricDifference([item])
-        case .table, .collection:
+        case .table, .collection, .object:
             Task { await library.workspace(for: profile).browse(item) }
-        }
-    }
-}
-
-private struct SidebarMenu: View {
-    @Environment(ConnectionLibrary.self) private var library
-    let item: SidebarItem
-    let profile: ConnectionProfile
-    let edit: (ConnectionProfile) -> Void
-    let delete: (ConnectionProfile) -> Void
-
-    var body: some View {
-        switch item {
-        case .connection:
-            connectionActions
-        case .database(_, let name):
-            databaseActions(name)
-        case .table(_, let name, _), .collection(_, let name):
-            Button("Ver filas") {
-                Task { await workspace.browse(item) }
-            }
-            CopyNameButton(name: name)
-        }
-    }
-
-    private var workspace: Workspace { library.workspace(for: profile) }
-
-    @ViewBuilder private var connectionActions: some View {
-        let isConnecting = library.status(of: profile.id) == .connecting
-        ConnectionToggle(profile: profile)
-        if profile.engine != .redis {
-            Button("Actualizar bases") {
-                Task { await workspace.reloadSchema() }
-            }
-        }
-        Divider()
-        Button("Editar…") { edit(profile) }
-            .disabled(isConnecting)
-        Button("Duplicar") {
-            Task { await library.duplicate(profile) }
-        }
-        Divider()
-        Button("Borrar…", role: .destructive) { delete(profile) }
-            .disabled(isConnecting)
-    }
-
-    @ViewBuilder
-    private func databaseActions(_ name: String) -> some View {
-        if profile.engine.dialect != nil {
-            Button("Nueva consulta") { workspace.openTab(target: name) }
-            Button("Actualizar tablas") { workspace.forgetSchema(of: name) }
-        }
-        Button(workspace.pinnedDatabases.contains(name) ? "Dejar de fijar" : "Fijar arriba") {
-            workspace.togglePin(of: name)
-        }
-        CopyNameButton(name: name)
-    }
-}
-
-private struct CopyNameButton: View {
-    let name: String
-
-    var body: some View {
-        Button("Copiar nombre") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(name, forType: .string)
         }
     }
 }
@@ -178,7 +113,11 @@ private struct ConnectionBranch: View {
     var body: some View {
         let item = SidebarItem.connection(profile.id)
         if profile.engine == .redis {
-            ConnectionRow(profile: profile).tag(item)
+            DisclosureGroup(isExpanded: $expanded.contains(item, isForced: false)) {
+                KeyGroupList(workspace: library.workspace(for: profile))
+            } label: {
+                ConnectionRow(profile: profile).tag(item)
+            }
         } else {
             let matches = search.isEmpty ? [] : library.databases(of: profile, matching: search)
             DisclosureGroup(isExpanded: $expanded.contains(item, isForced: !matches.isEmpty)) {

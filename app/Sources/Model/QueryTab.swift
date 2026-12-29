@@ -28,11 +28,20 @@ final class QueryTab: Identifiable {
     private(set) var elapsed = Duration.zero
     private(set) var isRunning = false
     private(set) var errorMessage: String?
-    /// Resultado de la última exportación.
-    private(set) var notice: String?
+    /// Aviso breve junto a la paginación.
+    var notice: String?
+    /// Filtros y orden sobre lo ejecutado. Se olvidan al ejecutar otra consulta.
+    private(set) var refinement = Refinement.none
+    var isFiltering = false
+    var document: OpenDocument?
+    /// Plan de ejecución que se está mostrando.
+    var plan: String?
 
     /// En unidades UTF-16, como la entrega el editor.
     @ObservationIgnored var selection = NSRange(location: 0, length: 0)
+    @ObservationIgnored var selectedRows = IndexSet()
+    /// Consulta aparte de la que llena la tabla, para poder cancelarla.
+    @ObservationIgnored var sideQueryID: String?
     @ObservationIgnored private var executed = QueryRequest(text: "", target: nil)
     private var cursors: [String?] = [nil]
     /// Pertenecen a la página visible: no se puede cambiar de página con ellas.
@@ -88,6 +97,38 @@ final class QueryTab: Identifiable {
         }
     }
 
+    /// Ejecuta todas las sentencias en orden y se detiene en la primera que falla.
+    func runAll() async {
+        guard let workspace, !isRunning, !isBlockedByEdits() else { return }
+        let engine = workspace.profile.engine
+        let statements = SQLText.statements(in: text, engine: engine)
+        let risk = RiskyQuery(
+            statements: statements,
+            engine: engine,
+            isInTransaction: workspace.isInTransaction
+        )
+        if let risk {
+            unconfirmed = risk
+        } else {
+            await execute(statements)
+        }
+    }
+
+    func execute(_ statements: [String]) async {
+        for (index, statement) in statements.enumerated() {
+            await execute(statement)
+            guard errorMessage == nil else {
+                if statements.count > 1 {
+                    notice = "Falló la sentencia \(index + 1) de \(statements.count); las siguientes no se ejecutaron"
+                }
+                return
+            }
+        }
+        if statements.count > 1 {
+            notice = "Sentencias ejecutadas: \(statements.count)"
+        }
+    }
+
     func execute(_ query: String) async {
         guard let workspace, !isBlockedByEdits() else { return }
         do {
@@ -101,12 +142,14 @@ final class QueryTab: Identifiable {
             target: target,
             transaction: needsReview ? .ensure : .current
         )
+        refinement = .none
+        isFiltering = false
         await show(cursors: [nil])
         workspace.didExecute(query, target: target)
     }
 
     func cancel() {
-        workspace?.cancelQuery(id: executed.id)
+        workspace?.cancelQuery(id: sideQueryID ?? executed.id)
     }
 
     func showNextPage() async {
@@ -122,6 +165,18 @@ final class QueryTab: Identifiable {
     /// Muestra las mismas filas como están ahora en el servidor.
     func reload() async {
         await show(cursors: cursors, isReload: true)
+    }
+
+    /// Vuelve a leer lo que se ve, si no hay cambios que se perderían.
+    func refresh() async {
+        guard page != nil, !isBlockedByEdits() else { return }
+        await reload()
+    }
+
+    func refine(_ refinement: Refinement) async {
+        guard !isRunning, !isBlockedByEdits() else { return }
+        self.refinement = refinement
+        await show(cursors: [nil])
     }
 
     func discardPending() {
@@ -154,6 +209,7 @@ final class QueryTab: Identifiable {
         do {
             page = try await workspace.query(executed)
             pending = PendingEdits()
+            selectedRows = []
             if !isReload {
                 position += 1
             }
@@ -185,6 +241,7 @@ extension QueryTab {
     }
 
     var executedTarget: String? { executed.target }
+    var executedText: String { executed.text }
 
     func rowRequest(at index: Int, of page: QueryPage) -> RowRequest {
         RowRequest(
@@ -214,7 +271,8 @@ extension QueryTab {
             text: executed.text,
             target: executed.target,
             cursor: cursor,
-            transaction: executed.transaction
+            transaction: executed.transaction,
+            refinement: refinement
         )
     }
 }

@@ -33,6 +33,13 @@ enum SQLText {
         return statement(in: text, at: selection.location, dialect: dialect) ?? text
     }
 
+    static func statements(in text: String, engine: DatabaseEngine) -> [String] {
+        guard let dialect = engine.dialect else { return [text] }
+        return splitSql(text: text, dialect: dialect).compactMap { span in
+            Range(NSRange(span), in: text).map { String(text[$0]) }
+        }
+    }
+
     /// Tras el último `;` sigue contando la sentencia anterior.
     static func statement(in text: String, at location: Int, dialect: SqlDialect) -> String? {
         let statements = splitSql(text: text, dialect: dialect)
@@ -54,12 +61,12 @@ extension SQLText {
 
 /// Sentencia que conviene confirmar antes de ejecutar.
 struct RiskyQuery: Equatable {
-    let text: String
+    let statements: [String]
     let warning: String
 
     init?(text: String, engine: DatabaseEngine, isInTransaction: Bool) {
         guard let dialect = engine.dialect else { return nil }
-        self.text = text
+        statements = [text]
         if isInTransaction && sqlCommitsImplicitly(text: text, dialect: dialect) {
             warning = "MySQL guardará los cambios de la transacción abierta antes de ejecutarla."
             return
@@ -70,6 +77,24 @@ struct RiskyQuery: Equatable {
         case .irreversible: warning = "Borra datos o estructura y no se puede deshacer."
         }
     }
+
+    /// Avisa de la primera que lo necesite, pero se confirman todas juntas.
+    init?(statements: [String], engine: DatabaseEngine, isInTransaction: Bool) {
+        var isInTransaction = isInTransaction
+        for statement in statements {
+            let risk = RiskyQuery(text: statement, engine: engine, isInTransaction: isInTransaction)
+            if let risk {
+                self.statements = statements
+                warning = risk.warning
+                return
+            }
+            // Un UPDATE deja abierta una transacción para las siguientes.
+            isInTransaction = isInTransaction || SQLText.needsReview(statement, engine: engine)
+        }
+        return nil
+    }
+
+    var text: String { statements.joined(separator: ";\n") }
 }
 
 extension NSRange {

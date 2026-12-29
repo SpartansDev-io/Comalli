@@ -94,7 +94,8 @@ struct ResultGridTests {
             openRow: { _ in },
             rowTitle: "",
             clear: nil,
-            isReadOnly: false
+            isReadOnly: false,
+            rows: .fake()
         )
         let page = QueryPage(
             columns: ["a", "b"], rows: [["1", nil]], nextCursor: nil, affectedRows: nil,
@@ -139,6 +140,7 @@ struct ResultGridTests {
         let table = ClickedTableView()
         var cleared: [Int] = []
         var opened: [Int] = []
+        var deleted: [IndexSet] = []
         func show(isReadOnly: Bool) -> NSMenu {
             coordinator.actions = ResultGrid.Actions(
                 canEditInline: { _, _ in true },
@@ -147,7 +149,8 @@ struct ResultGridTests {
                 openRow: { opened.append($0) },
                 rowTitle: "Editar fila",
                 clear: { _, column in cleared.append(column) },
-                isReadOnly: isReadOnly
+                isReadOnly: isReadOnly,
+                rows: .fake { deleted.append($0) }
             )
             let menu = coordinator.makeMenu()
             coordinator.menuNeedsUpdate(menu)
@@ -160,16 +163,17 @@ struct ResultGridTests {
         coordinator.show(page, revision: 1, position: 1, in: table)
 
         let menu = show(isReadOnly: false)
-        #expect(menu.items.last?.title == "Editar fila")
-        menu.update()
+        #expect(!menu.items.contains { $0.title == "Duplicar fila…" })
         menu.performActionForItem(at: menu.indexOfItem(withTitle: "Poner NULL"))
         menu.performActionForItem(at: menu.indexOfItem(withTitle: "Editar fila"))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "Borrar fila"))
+        #expect(deleted == [[0]])
         #expect(cleared == [0])
         #expect(opened == [0])
 
         let locked = show(isReadOnly: true)
-        let enabled = locked.items.filter { !$0.isSeparatorItem && coordinator.validateMenuItem($0) }
-        #expect(enabled.map(\.title) == ["Copiar celda", "Editar fila"])
+        let titles = locked.items.filter { !$0.isSeparatorItem }.map(\.title)
+        #expect(titles == ["Copiar celda", "Copiar fila como", "Editar fila"])
     }
 
     @Test func marksChangedCells() {
@@ -192,4 +196,57 @@ struct ResultGridTests {
 private final class ClickedTableView: NSTableView {
     override var clickedRow: Int { 0 }
     override var clickedColumn: Int { 0 }
+
+    @Test func marksDeletedRowsAndTheSortedColumn() {
+        let page = QueryPage(
+            columns: ["a", "b"], rows: [["1", "2"]], nextCursor: nil, affectedRows: nil,
+            startedTransaction: false, editable: nil, rowIds: []
+        )
+        coordinator.show(page, revision: 1, position: 1, in: table)
+        var pending = PendingEdits()
+        pending.toggleDeletion(of: [0])
+
+        coordinator.show(pending)
+        coordinator.show(ColumnSort(column: "b", isDescending: true))
+
+        #expect(cell(row: 0, column: 0)?.drawsBackground == true)
+        #expect(table.indicatorImage(in: table.tableColumns[0]) == nil)
+        #expect(table.indicatorImage(in: table.tableColumns[1]) != nil)
+    }
+
+    @Test func commentsAndFormatsFromTheEditor() {
+        let editor = FocusReportingTextView(frame: .zero)
+        editor.dialect = { .mySql }
+        editor.string = "select 1"
+        editor.toggleLineComment(nil)
+        #expect(editor.string == "-- select 1")
+        editor.toggleLineComment(nil)
+        editor.formatText(nil)
+        #expect(editor.string.contains("SELECT"))
+        editor.string = "{\"a\":1}"
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        editor.formatText(nil)
+        #expect(editor.string == "{\n  \"a\": 1\n}")
+    }
+}
+
+private extension ResultGrid.RowActions {
+    static func fake(toggleDeletion: @escaping @MainActor (IndexSet) -> Void = { _ in }) -> Self {
+        Self(
+            selectionChanged: { _ in },
+            toggleDeletion: toggleDeletion,
+            insert: {},
+            duplicate: nil,
+            copy: { _, _ in },
+            canCopyAsInsert: false,
+            sort: nil,
+            canFilter: { _, _ in false },
+            canExclude: false,
+            filter: { _, _, _ in },
+            showFilters: {},
+            reference: { _ in nil },
+            follow: { _, _ in },
+            turnPage: { _ in }
+        )
+    }
 }

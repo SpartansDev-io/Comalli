@@ -65,6 +65,7 @@ final class FakeManager: ConnectionManagerProtocol {
     func query(id: String, request: QueryRequest) async throws -> QueryPage {
         _ = try respond()
         let isWrite = request.text.hasPrefix("UPDATE") || request.text.hasPrefix("DELETE")
+            || request.text.hasPrefix("INSERT")
         let changesRows = isWrite && !request.text.contains("nadie")
         let started = try await server.run(request, changesRows: changesRows)
         if isWrite {
@@ -114,6 +115,32 @@ final class FakeManager: ConnectionManagerProtocol {
         await server.record("\(change.rowId):\(change.edited)")
     }
 
+    func insert(id: String, request: InsertRequest) async throws {
+        await server.record("INSERT \(request.text)")
+    }
+
+    func delete(id: String, request: DeleteRequest) async throws {
+        await server.record("DELETE \(request.rowIds.joined(separator: ","))")
+    }
+
+    func structure(id: String, table: TablePath) async throws -> TableStructure {
+        .orders
+    }
+
+    func objects(id: String, target: String?) async throws -> [DatabaseObject] {
+        [.procedure]
+    }
+
+    func definition(id: String, target: String?, object: DatabaseObject) async throws -> String {
+        "CREATE PROCEDURE cierre() SELECT 1"
+    }
+
+    func alter(id: String, request: AlterRequest) async throws {
+        for statement in request.statements {
+            await server.record(statement)
+        }
+    }
+
     func exportCsv(
         id: String,
         request: QueryRequest,
@@ -157,7 +184,13 @@ extension TableInfo {
         schema: nil,
         name: "pedidos",
         columns: ["id", "cliente", "total"].map {
-            ColumnInfo(name: $0, dataType: "int", isPrimaryKey: $0 == "id", isNullable: false)
+            ColumnInfo(
+                name: $0,
+                dataType: "int",
+                isPrimaryKey: $0 == "id",
+                isNullable: false,
+                reference: $0 == "cliente" ? .clients : nil
+            )
         },
         indexes: []
     )
@@ -165,6 +198,32 @@ extension TableInfo {
     func renamed(_ name: String, schema: String? = nil) -> TableInfo {
         TableInfo(schema: schema, name: name, columns: columns, indexes: indexes)
     }
+}
+
+extension ColumnReference {
+    static let clients = ColumnReference(database: "ventas", schema: nil, table: "clientes", column: "nombre")
+}
+
+extension DatabaseObject {
+    static let procedure = DatabaseObject(
+        kind: .procedure, schema: nil, name: "cierre", table: nil, arguments: nil
+    )
+}
+
+extension TableStructure {
+    static let orders = TableStructure(
+        columns: [
+            ColumnDefinition(
+                name: "id", dataType: "int", isNullable: false, defaultValue: nil, extra: "AUTO_INCREMENT"
+            ),
+            ColumnDefinition(name: "nota", dataType: "text", isNullable: true, defaultValue: nil, extra: "")
+        ],
+        indexes: [
+            IndexDefinition(name: "i", columns: ["nota"], isUnique: false, isPrimary: false, isConstraint: false)
+        ],
+        foreignKeys: [],
+        definition: nil
+    )
 }
 
 actor MemoryStore<Value: Codable & Sendable>: ValueStore {

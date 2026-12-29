@@ -47,11 +47,18 @@ extension Workspace {
     /// Abre una tabla, o una colección si no se da la tabla, y muestra sus
     /// primeras filas.
     func browse(_ table: TableInfo?, in target: String) async {
-        let text = if let table, let dialect = profile.engine.dialect {
+        await open(text: browsingText(table, target), in: profile.engine == .redis ? nil : target)
+    }
+
+    private func browsingText(_ table: TableInfo?, _ target: String) -> String {
+        if let table, let dialect = profile.engine.dialect {
             "SELECT * FROM \(SQLText.identifier(table, dialect: dialect))"
         } else {
-            profile.engine.initialQuery
+            profile.engine == .redis ? target : profile.engine.initialQuery
         }
+    }
+
+    private func open(text: String, in target: String?) async {
         if let tab = selectedTab, tab.isUntouched {
             tab.text = text
             tab.target = target
@@ -68,10 +75,23 @@ extension Workspace {
             return
         case .collection(_, let target):
             await browse(nil, in: target)
+        case .object(_, let object, let database):
+            sheet = .object(object, database: database)
         case .table(_, let name, let target):
             guard let table = schemas[target]?.first(where: { $0.displayName == name }) else { return }
             await browse(table, in: target)
         }
+    }
+
+    func selectTab(at index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        selectedTabID = tabs[index].id
+    }
+
+    /// Da la vuelta al llegar a un extremo.
+    func selectTab(offset: Int) {
+        guard let current = tabs.firstIndex(where: { $0.id == selectedTabID }) else { return }
+        selectTab(at: (current + offset + tabs.count) % tabs.count)
     }
 
     func togglePin(of database: String) {

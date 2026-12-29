@@ -15,8 +15,23 @@ extension ResultGrid.Coordinator: NSTextFieldDelegate {
         }
     }
 
+    func perform(_ key: GridKey) -> Bool {
+        guard let table, let rows = actions?.rows else { return false }
+        let selection = table.selectedRowIndexes
+        switch key {
+        case .filter: rows.showFilters()
+        case .previousPage: rows.turnPage(false)
+        case .nextPage: rows.turnPage(true)
+        case .delete where !selection.isEmpty: rows.toggleDeletion(selection)
+        case .edit where selection.count == 1: editSelectedRow()
+        case .viewRow where selection.count == 1: actions?.openRow(table.selectedRow)
+        case .delete, .edit, .viewRow: return false
+        }
+        return true
+    }
+
     /// Empieza por la primera columna que se ve.
-    func editSelectedRow() {
+    private func editSelectedRow() {
         guard let table, let column = column(at: max(table.column(at: table.visibleRect.origin), 0))
         else { return }
         beginEditing(row: table.selectedRow, column: column)

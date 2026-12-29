@@ -222,6 +222,46 @@ extension ConnectionLibrary {
         }
     }
 
+    func insert(_ request: InsertRequest, on profile: ConnectionProfile) async throws {
+        try await withConnection(to: profile) {
+            try await manager.insert(id: profile.id.uuidString, request: request)
+        }
+    }
+
+    func delete(_ request: DeleteRequest, on profile: ConnectionProfile) async throws {
+        try await withConnection(to: profile) {
+            try await manager.delete(id: profile.id.uuidString, request: request)
+        }
+    }
+
+    func structure(of table: TablePath, on profile: ConnectionProfile) async throws -> TableStructure {
+        try await withConnection(to: profile) {
+            try await manager.structure(id: profile.id.uuidString, table: table)
+        }
+    }
+
+    func objects(in database: String, on profile: ConnectionProfile) async throws -> [DatabaseObject] {
+        try await withConnection(to: profile) {
+            try await manager.objects(id: profile.id.uuidString, target: database)
+        }
+    }
+
+    func definition(
+        of object: DatabaseObject,
+        in database: String,
+        on profile: ConnectionProfile
+    ) async throws -> String {
+        try await withConnection(to: profile) {
+            try await manager.definition(id: profile.id.uuidString, target: database, object: object)
+        }
+    }
+
+    func alter(_ request: AlterRequest, on profile: ConnectionProfile) async throws {
+        try await withConnection(to: profile) {
+            try await manager.alter(id: profile.id.uuidString, request: request)
+        }
+    }
+
     func save(_ change: RowChange, on profile: ConnectionProfile) async throws {
         try await withConnection(to: profile) {
             try await manager.saveCells(id: profile.id.uuidString, change: change)
