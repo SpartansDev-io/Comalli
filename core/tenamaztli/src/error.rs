@@ -1,0 +1,17 @@
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum ConnectionError {
+    #[error("el servidor no respondió a tiempo")]
+    Timeout,
+    #[error("no hay una conexión activa")]
+    NotConnected,
+    #[error("credenciales rechazadas: {detail}")]
+    Authentication { detail: String },
+    #[error("servidor inaccesible: {detail}")]
+    Unreachable { detail: String },
+    #[error("configuración inválida: {detail}")]
+    InvalidConfig { detail: String },
+    #[error("error del servidor: {detail}")]
+    Server { detail: String },
+}
+
+pub type Result<T> = std::result::Result<T, ConnectionError>;

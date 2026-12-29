@@ -1,0 +1,4 @@
+[bindings.swift]
+module_name = "Tenamaztli"
+ffi_module_name = "TenamaztliFFI"
+generate_immutable_records = true

@@ -1,0 +1,40 @@
+# Solo para pruebas de integración. Las credenciales son desechables y los
+# puertos no estándar evitan chocar con servidores locales.
+name: comalli-test
+
+services:
+  mysql:
+    image: mysql:9.7
+    command: --innodb-buffer-pool-size=64M --performance-schema=OFF
+    environment:
+      MYSQL_ROOT_PASSWORD: comalli-test
+      MYSQL_DATABASE: comalli
+    ports: ["127.0.0.1:33306:3306"]
+    tmpfs: /var/lib/mysql
+    healthcheck:
+      # Por TCP: el servidor temporal de inicialización solo escucha en el socket.
+      test: mysqladmin ping --protocol=tcp --host=127.0.0.1 --password=comalli-test
+      interval: 2s
+      retries: 60
+
+  mongo:
+    image: mongo:9.0
+    command: --wiredTigerCacheSizeGB 0.25
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: comalli-test
+    ports: ["127.0.0.1:37017:27017"]
+    tmpfs: /data/db
+    healthcheck:
+      test: mongosh --quiet --host 127.0.0.1 --eval "db.adminCommand('ping').ok"
+      interval: 2s
+      retries: 60
+
+  redis:
+    image: redis:8.12-alpine
+    command: --requirepass comalli-test --save "" --maxmemory 64mb
+    ports: ["127.0.0.1:36379:6379"]
+    healthcheck:
+      test: redis-cli -a comalli-test --no-auth-warning ping
+      interval: 2s
+      retries: 60

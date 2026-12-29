@@ -1,5 +1,5 @@
 [workspace]
-members = ["tenamaztli"]
+members = ["tenamaztli", "uniffi-bindgen"]
 resolver = "3"
 
 [workspace.package]
@@ -7,6 +7,17 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.101"
 publish = false
+
+[workspace.dependencies]
+uniffi = "0.33.0"
+
+# El binario viaja dentro de la app: se optimiza tamaño y RAM antes que
+# velocidad pico, porque el cuello de botella es la red.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

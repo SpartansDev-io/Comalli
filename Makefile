@@ -1,6 +1,6 @@
 SUPPRESSIONS := swiftlint:disable|\#!?\[(allow|expect)\(
 
-.PHONY: lint lint-suppressions lint-rust lint-swift format test
+.PHONY: lint lint-suppressions lint-rust lint-swift format test test-integration
 
 lint: lint-suppressions lint-rust lint-swift
 
@@ -19,3 +19,8 @@ format:
 
 test:
 	cd core && cargo test --workspace --locked
+
+test-integration:
+	docker compose up --detach --wait
+	cd core && cargo test --package tenamaztli --test integration --locked -- --ignored --test-threads=1; \
+		status=$$?; cd .. && docker compose down; exit $$status

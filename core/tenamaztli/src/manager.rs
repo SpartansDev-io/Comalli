@@ -1,0 +1,52 @@
+use std::sync::Arc;
+
+use crate::config::ConnectionConfig;
+use crate::driver::create_driver;
+use crate::error::Result;
+use crate::session::{ServerInfo, SessionRegistry, disconnect, handshake};
+
+/// Avisa a la app de los cierres que ella no pidió.
+#[uniffi::export(with_foreign)]
+pub trait ConnectionObserver: Send + Sync {
+    fn connection_closed_by_inactivity(&self, id: String);
+}
+
+/// Punto de entrada de la app. Crearlo no abre ninguna conexión.
+#[derive(uniffi::Object)]
+pub struct ConnectionManager {
+    registry: Arc<SessionRegistry>,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl ConnectionManager {
+    #[uniffi::constructor]
+    pub fn new(observer: Arc<dyn ConnectionObserver>) -> Self {
+        let on_idle_close = Box::new(move |id| observer.connection_closed_by_inactivity(id));
+        Self {
+            registry: SessionRegistry::new(on_idle_close),
+        }
+    }
+
+    /// Abre la conexión `id`, o la reemplaza si ya estaba abierta.
+    pub async fn connect(&self, id: String, config: ConnectionConfig) -> Result<ServerInfo> {
+        self.registry.open(id, create_driver(config)).await
+    }
+
+    /// Devuelve la latencia en milisegundos. Si el servidor ya no responde,
+    /// cierra la conexión.
+    pub async fn ping(&self, id: String) -> Result<f64> {
+        self.registry.ping(&id).await
+    }
+
+    pub async fn disconnect(&self, id: String) {
+        self.registry.close(&id).await;
+    }
+
+    /// Prueba una configuración sin guardarla ni dejar la conexión abierta.
+    pub async fn test_connection(&self, config: ConnectionConfig) -> Result<ServerInfo> {
+        let driver = create_driver(config);
+        let info = handshake(driver.as_ref()).await?;
+        disconnect(driver.as_ref()).await;
+        Ok(info)
+    }
+}

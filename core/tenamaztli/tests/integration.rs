@@ -1,0 +1,178 @@
+//! Pruebas contra los servidores de `docker-compose.yml`. Se ejecutan con
+//! `make test-integration`.
+
+use std::sync::Arc;
+
+use mongodb::bson::doc;
+use mysql_async::prelude::Queryable;
+use tenamaztli::{
+    ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver, Engine,
+};
+use tokio::net::TcpListener;
+
+const PASSWORD: &str = "comalli-test";
+const MAX_CONNECTIONS_PER_SERVER: usize = 2;
+
+struct SilentObserver;
+
+impl ConnectionObserver for SilentObserver {
+    fn connection_closed_by_inactivity(&self, _id: String) {}
+}
+
+fn manager() -> ConnectionManager {
+    ConnectionManager::new(Arc::new(SilentObserver))
+}
+
+fn config(engine: Engine) -> ConnectionConfig {
+    let (port, username) = match engine {
+        Engine::MySql => (33306, Some("root")),
+        Engine::MongoDb => (37017, Some("root")),
+        Engine::Redis => (36379, None),
+    };
+    ConnectionConfig {
+        engine,
+        host: "127.0.0.1".into(),
+        port,
+        username: username.map(str::to_owned),
+        password: Some(PASSWORD.into()),
+        database: None,
+        use_tls: false,
+    }
+}
+
+async fn mysql_connections() -> mysql_async::Result<usize> {
+    let options = mysql_async::OptsBuilder::default()
+        .ip_or_hostname("127.0.0.1")
+        .tcp_port(33306)
+        .user(Some("root"))
+        .pass(Some(PASSWORD))
+        .prefer_socket(false);
+    let mut probe = mysql_async::Conn::new(options).await?;
+    let count: Option<usize> = probe
+        .query_first(
+            "SELECT COUNT(*) FROM information_schema.processlist \
+             WHERE user = 'root' AND id <> CONNECTION_ID()",
+        )
+        .await?;
+    probe.disconnect().await?;
+    Ok(count.unwrap_or_default())
+}
+
+async fn mongo_connections() -> mongodb::error::Result<usize> {
+    let uri = format!("mongodb://root:{PASSWORD}@127.0.0.1:37017");
+    let probe = mongodb::Client::with_uri_str(uri).await?;
+    let mut operations = probe
+        .database("admin")
+        .aggregate([
+            doc! { "$currentOp": { "allUsers": true, "idleConnections": true } },
+            doc! { "$match": { "appName": "Comalli" } },
+            doc! { "$group": { "_id": "$connectionId" } },
+            doc! { "$limit": 100 },
+        ])
+        .await?;
+    let mut count = 0;
+    while operations.advance().await? {
+        count += 1;
+    }
+    // `shutdown` espera a que se suelten los cursores vivos.
+    drop(operations);
+    probe.shutdown().await;
+    Ok(count)
+}
+
+async fn redis_connections() -> redis::RedisResult<usize> {
+    let uri = format!("redis://:{PASSWORD}@127.0.0.1:36379");
+    let mut probe = redis::Client::open(uri)?
+        .get_multiplexed_async_connection()
+        .await?;
+    let clients: String = redis::cmd("CLIENT")
+        .arg("LIST")
+        .query_async(&mut probe)
+        .await?;
+    Ok(clients.lines().count() - 1)
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn three_engines_stay_connected_at_once_within_the_limit() {
+    let manager = manager();
+    for (id, engine, version) in [
+        ("mysql", Engine::MySql, "9.7"),
+        ("mongo", Engine::MongoDb, "9.0"),
+        ("redis", Engine::Redis, "8.12"),
+    ] {
+        let info = manager.connect(id.into(), config(engine)).await.unwrap();
+        assert!(info.version.starts_with(version), "{info:?}");
+        assert!(info.latency_ms > 0.0);
+    }
+
+    for id in ["mysql", "mongo", "redis"] {
+        manager.ping(id.into()).await.unwrap();
+    }
+
+    let open = [
+        mysql_connections().await.unwrap(),
+        mongo_connections().await.unwrap(),
+        redis_connections().await.unwrap(),
+    ];
+    assert!(
+        open.iter()
+            .all(|count| (1..=MAX_CONNECTIONS_PER_SERVER).contains(count)),
+        "sockets por servidor: {open:?}"
+    );
+
+    for id in ["mysql", "mongo", "redis"] {
+        manager.disconnect(id.into()).await;
+        assert_eq!(
+            manager.ping(id.into()).await,
+            Err(ConnectionError::NotConnected)
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn wrong_password_is_reported_as_authentication_error() {
+    for engine in [Engine::MySql, Engine::MongoDb, Engine::Redis] {
+        let mut config = config(engine);
+        config.password = Some("incorrecta".into());
+
+        let error = manager().test_connection(config).await.unwrap_err();
+
+        assert!(
+            matches!(error, ConnectionError::Authentication { .. }),
+            "{engine:?}: {error:?}"
+        );
+        assert!(!error.to_string().contains("incorrecta"));
+    }
+}
+
+#[tokio::test]
+async fn closed_port_is_reported_as_unreachable() {
+    let free_port = TcpListener::bind("127.0.0.1:0")
+        .await
+        .and_then(|listener| listener.local_addr())
+        .unwrap()
+        .port();
+    for engine in [Engine::MySql, Engine::MongoDb, Engine::Redis] {
+        let mut config = config(engine);
+        config.port = free_port;
+
+        let error = manager().test_connection(config).await.unwrap_err();
+
+        assert!(
+            matches!(error, ConnectionError::Unreachable { .. }),
+            "{engine:?}: {error:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn redis_rejects_a_non_numeric_database() {
+    let mut config = config(Engine::Redis);
+    config.database = Some("ventas".into());
+
+    let error = manager().test_connection(config).await.unwrap_err();
+
+    assert!(matches!(error, ConnectionError::InvalidConfig { .. }));
+}
