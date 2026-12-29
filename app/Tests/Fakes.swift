@@ -31,10 +31,12 @@ actor FakeServer {
 final class FakeManager: ConnectionManagerProtocol {
     static let info = ServerInfo(version: "9.7", latencyMs: 1.5)
     let failure: ConnectionError?
+    let targets: [String]
     let server = FakeServer()
 
-    init(failure: ConnectionError? = nil) {
+    init(failure: ConnectionError? = nil, targets: [String] = ["mysql", "tienda"]) {
         self.failure = failure
+        self.targets = targets
     }
 
     func connect(id: String, config: ConnectionConfig) async throws -> ServerInfo {
@@ -51,7 +53,7 @@ final class FakeManager: ConnectionManagerProtocol {
 
     func listTargets(id: String) async throws -> [String] {
         _ = try respond()
-        return ["mysql", "tienda"]
+        return targets
     }
 
     /// Simula una tabla de tres páginas cuya única celda dice qué se pidió. Las
@@ -120,12 +122,17 @@ final class FakeManager: ConnectionManagerProtocol {
 
 extension TableInfo {
     static let orders = TableInfo(
+        schema: nil,
         name: "pedidos",
         columns: ["id", "cliente", "total"].map {
             ColumnInfo(name: $0, dataType: "int", isPrimaryKey: $0 == "id", isNullable: false)
         },
         indexes: []
     )
+
+    func renamed(_ name: String, schema: String? = nil) -> TableInfo {
+        TableInfo(schema: schema, name: name, columns: columns, indexes: indexes)
+    }
 }
 
 actor MemoryStore<Value: Codable & Sendable>: ValueStore {

@@ -81,12 +81,12 @@ struct WorkspaceTests {
         let library = ConnectionLibrary.fake(profiles: MemoryStore([shop]))
         let workspace = library.workspace(for: shop)
 
-        await workspace.browse("pedidos", in: "tienda")
-        #expect(workspace.tabs.count == 2)
+        await workspace.browse(.orders, in: "tienda")
+        #expect(workspace.tabs.count == 1)
         workspace.openTab()
-        await workspace.browse("líneas-pedido", in: "tienda")
+        await workspace.browse(TableInfo.orders.renamed("líneas-pedido"), in: "tienda")
 
-        #expect(workspace.tabs.count == 3)
+        #expect(workspace.tabs.count == 2)
         #expect(workspace.selectedTab?.text == "SELECT * FROM `líneas-pedido`")
         #expect(workspace.selectedTab?.page != nil)
     }

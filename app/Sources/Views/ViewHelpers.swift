@@ -10,6 +10,22 @@ extension Binding {
     }
 }
 
+extension Binding where Value == Set<SidebarItem> {
+    /// Si está abierto en el árbol. Una búsqueda lo fuerza sin cambiar lo guardado.
+    func contains(_ item: SidebarItem, isForced: Bool) -> Binding<Bool> {
+        Binding<Bool>(
+            get: { isForced || wrappedValue.contains(item) },
+            set: { isExpanded in
+                if isExpanded {
+                    wrappedValue.insert(item)
+                } else {
+                    wrappedValue.remove(item)
+                }
+            }
+        )
+    }
+}
+
 extension View {
     /// Ejecuta la acción cuando `value` lleva un segundo sin cambiar, para no
     /// escribir en disco con cada tecla.

@@ -1,6 +1,6 @@
 # Comalli
 
-Cliente nativo de macOS para MySQL, MongoDB y Redis, de uso personal.
+Cliente nativo de macOS para MySQL, PostgreSQL, MongoDB y Redis, de uso personal.
 Prioridades, en orden: bajo consumo de RAM, arranque rápido y código simple de
 mantener.
 
@@ -9,7 +9,7 @@ mantener.
 ```
 AGENTS.md             Reglas del proyecto (este archivo)
 Makefile              Punto de entrada único: build, lint y test
-docker-compose.yml    MySQL, MongoDB y Redis para pruebas de integración
+docker-compose.yml    Los cuatro motores para pruebas de integración
 core/                 Workspace de Rust
   tenamaztli/         Núcleo: trait común, un adaptador por motor, sesiones
   uniffi-bindgen/     Generador de los bindings de Swift
@@ -33,7 +33,7 @@ Los artefactos generados (`core/target`, `app/Generated`, `app/Frameworks`,
 | `make lint`             | rustfmt, Clippy y SwiftLint; cualquier aviso es un error  |
 | `make format`           | Aplica rustfmt                                            |
 | `make test`             | Pruebas unitarias de Rust                                 |
-| `make test-integration` | Levanta docker-compose y prueba los tres motores          |
+| `make test-integration` | Levanta docker-compose y prueba los cuatro motores         |
 | `make test-app`         | Pruebas unitarias de la app (requiere Xcode)              |
 | `make app`              | Genera `build/Comalli.app` (requiere Xcode)               |
 
@@ -70,6 +70,9 @@ Antes de cada commit, `make lint` y `make test` deben pasar.
 - Redis: usar `SCAN`, nunca `KEYS`.
 - Toda lectura de datos lleva límite: 200 filas por página.
 - El modo de solo lectura se aplica en el núcleo, nunca solo en la interfaz. En
-  MySQL son dos barreras: el tipo de sentencia y una sesión `READ ONLY`.
+  SQL son dos barreras: el tipo de sentencia y una sesión (MySQL) o transacción
+  (PostgreSQL) `READ ONLY`.
+- Actualizar nunca pierde conexiones: los campos nuevos de los archivos guardados
+  son opcionales, y `StorageTests` lee los archivos de cada versión publicada.
 - Conexiones lazy, máximo 5 por servidor, timeout de 5 s y cierre tras 5 min de
   inactividad.

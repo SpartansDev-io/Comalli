@@ -7,6 +7,8 @@ struct SavedWorkspace: Codable, Equatable, Sendable {
     var selectedTabID: UUID?
     /// La otra pestaña visible, si el panel está dividido.
     var splitTabID: UUID?
+    /// Bases fijadas al principio del árbol. Falta en archivos anteriores.
+    var pinnedDatabases: Set<String>?
 }
 
 /// Editor de una conexión: sus pestañas y el esquema que comparten.
@@ -23,6 +25,8 @@ final class Workspace {
     private(set) var targets: [String] = []
     /// Tablas por base de datos. Se leen una vez y se olvidan si cambian.
     private(set) var schemas: [String: [TableInfo]] = [:]
+    private(set) var schemaErrors: [String: String] = [:]
+    var pinnedDatabases: Set<String> = []
     private(set) var isInTransaction = false
     /// Cambia con cada consulta: la inactividad deshace la transacción.
     private(set) var activity = 0
@@ -32,6 +36,7 @@ final class Workspace {
     init(profile: ConnectionProfile, saved: SavedWorkspace?, library: ConnectionLibrary) {
         self.profile = profile
         self.library = library
+        pinnedDatabases = saved?.pinnedDatabases ?? []
         tabs = (saved?.tabs ?? []).map { QueryTab($0, workspace: self) }
         if tabs.isEmpty {
             openTab(text: profile.engine.initialQuery)
@@ -101,7 +106,8 @@ final class Workspace {
         SavedWorkspace(
             tabs: tabs.map(\.saved),
             selectedTabID: selectedTabID,
-            splitTabID: panes.first { $0 != selectedTabID }
+            splitTabID: panes.first { $0 != selectedTabID },
+            pinnedDatabases: pinnedDatabases
         )
     }
 
@@ -122,6 +128,20 @@ final class Workspace {
         let saved = SavedTab(text: text, target: target ?? selectedTab?.target)
         tabs.append(QueryTab(saved, workspace: self))
         selectedTabID = saved.id
+    }
+
+    /// Lleva a una pestaña de esa base. Nunca cambia el destino de una consulta ya
+    /// escrita, que podría acabar ejecutándose en la base equivocada.
+    func show(database: String) {
+        if let tab = tabs.first(where: { $0.target == database }), selectedTab?.target != database {
+            selectedTabID = tab.id
+        } else if let tab = selectedTab, tab.isUntouched {
+            tab.target = database
+        } else if selectedTab?.target != database {
+            openTab(target: database)
+        }
+        // El teclado se queda en el árbol, para seguir recorriéndolo.
+        needsEditorFocus = false
     }
 
     func close(_ tab: QueryTab) {
@@ -145,10 +165,11 @@ final class Workspace {
     func forgetSchema() {
         targets = []
         schemas = [:]
+        schemaErrors = [:]
     }
 
     func holdsCredentials(_ text: String) -> Bool {
-        profile.engine == .mysql && sqlMentionsCredentials(text: text)
+        profile.engine.dialect.map { sqlMentionsCredentials(text: text, dialect: $0) } ?? false
     }
 }
 
@@ -165,6 +186,11 @@ extension Workspace {
         tabs.forEach(ensureTarget)
     }
 
+    func forgetSchema(of target: String) {
+        schemas[target] = nil
+        schemaErrors[target] = nil
+    }
+
     func loadTargetsIfNeeded(for tab: QueryTab) async throws {
         if targets.isEmpty && profile.engine != .redis {
             targets = try await library?.targets(of: profile) ?? []
@@ -175,7 +201,14 @@ extension Workspace {
     /// Sin el esquema el editor funciona igual, solo que sin autocompletar.
     func loadSchema(of target: String?) async {
         guard let target, schemas[target] == nil, let library else { return }
-        schemas[target] = try? await library.describe(target, on: profile)
+        do {
+            schemas[target] = try await library.describe(target, on: profile)
+            schemaErrors[target] = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            schemaErrors[target] = error.localizedDescription
+        }
     }
 
     func query(_ request: QueryRequest) async throws -> QueryPage {
@@ -201,7 +234,7 @@ extension Workspace {
     /// Un error, una cancelación o el tiempo pueden cerrar la transacción, así que
     /// el estado siempre se le pregunta al núcleo.
     func refreshTransaction() async {
-        guard profile.engine == .mysql, let library else { return }
+        guard profile.engine.dialect != nil, let library else { return }
         isInTransaction = await library.hasOpenTransaction(profile)
     }
 

@@ -1,11 +1,22 @@
 import Foundation
 
 enum SQLText {
-    /// Un nombre con espacios o guiones necesita comillas invertidas.
-    static func identifier(_ name: String) -> String {
-        name.allSatisfy(CompletionEngine.isWord)
+    /// Solo pone comillas si hacen falta. `PostgreSQL` pasa a minúsculas lo que no
+    /// las lleva.
+    static func identifier(_ name: String, dialect: SqlDialect) -> String {
+        let quote = dialect == .mySql ? "`" : "\""
+        let isPlain = name.allSatisfy(CompletionEngine.isWord)
+            && name.first?.isNumber != true
+            && (dialect == .mySql || name == name.lowercased())
+        return isPlain
             ? name
-            : "`\(name.replacingOccurrences(of: "`", with: "``"))`"
+            : quote + name.replacingOccurrences(of: quote, with: quote + quote) + quote
+    }
+
+    static func identifier(_ table: TableInfo, dialect: SqlDialect) -> String {
+        [table.visibleSchema, table.name]
+            .compactMap { $0.map { identifier($0, dialect: dialect) } }
+            .joined(separator: ".")
     }
 
     /// Una selección se respeta tal cual, lo que permite ejecutar procedimientos
@@ -18,13 +29,13 @@ enum SQLText {
         if selection.length > 0, let range = Range(selection, in: text) {
             return String(text[range])
         }
-        guard engine == .mysql else { return text }
-        return statement(in: text, at: selection.location) ?? text
+        guard let dialect = engine.dialect else { return text }
+        return statement(in: text, at: selection.location, dialect: dialect) ?? text
     }
 
     /// Tras el último `;` sigue contando la sentencia anterior.
-    static func statement(in text: String, at location: Int) -> String? {
-        let statements = splitSql(text: text)
+    static func statement(in text: String, at location: Int, dialect: SqlDialect) -> String? {
+        let statements = splitSql(text: text, dialect: dialect)
         let current = statements.last { Int($0.start) <= location } ?? statements.first
         return current
             .flatMap { Range(NSRange($0), in: text) }
@@ -36,7 +47,8 @@ extension SQLText {
     /// Un `UPDATE` o `DELETE` se ejecuta en una transacción para ver cuántas filas
     /// cambia antes de confirmarlo.
     static func needsReview(_ text: String, engine: DatabaseEngine) -> Bool {
-        engine == .mysql && [.changesRows, .missingWhere].contains(sqlRisk(text: text))
+        guard let dialect = engine.dialect else { return false }
+        return [.changesRows, .missingWhere].contains(sqlRisk(text: text, dialect: dialect))
     }
 }
 
@@ -46,13 +58,13 @@ struct RiskyQuery: Equatable {
     let warning: String
 
     init?(text: String, engine: DatabaseEngine, isInTransaction: Bool) {
-        guard engine == .mysql else { return nil }
+        guard let dialect = engine.dialect else { return nil }
         self.text = text
-        if isInTransaction && sqlCommitsImplicitly(text: text) {
+        if isInTransaction && sqlCommitsImplicitly(text: text, dialect: dialect) {
             warning = "MySQL guardará los cambios de la transacción abierta antes de ejecutarla."
             return
         }
-        switch sqlRisk(text: text) {
+        switch sqlRisk(text: text, dialect: dialect) {
         case .none, .changesRows: return nil
         case .missingWhere: warning = "No tiene WHERE: afectará a todas las filas de la tabla."
         case .irreversible: warning = "Borra datos o estructura y no se puede deshacer."
@@ -63,5 +75,14 @@ struct RiskyQuery: Equatable {
 extension NSRange {
     init(_ span: TextSpan) {
         self.init(location: Int(span.start), length: Int(span.length))
+    }
+}
+
+extension TableInfo {
+    /// El esquema `public` se sobrentiende.
+    var visibleSchema: String? { schema == "public" ? nil : schema }
+
+    var displayName: String {
+        [visibleSchema, name].compactMap(\.self).joined(separator: ".")
     }
 }

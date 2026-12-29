@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(ConnectionLibrary.self) private var library
-    @State private var selection: UUID?
+    @State private var selection: SidebarItem?
     @State private var editedProfile: ConnectionProfile?
     @State private var showsPalette = false
     @State private var profileToDelete: ConnectionProfile?
@@ -25,6 +25,12 @@ struct ContentView: View {
         } detail: {
             detail
         }
+        .onChange(of: selection) { _, selection in
+            if case .database(let id, let name) = selection, let profile = library.profile(id: id),
+               profile.engine.dialect != nil {
+                library.workspace(for: profile).show(database: name)
+            }
+        }
         .afterPause(in: library.history.entries) { await library.saveHistory() }
         .toolbar {
             Button("Buscar en Comalli", systemImage: "magnifyingglass") { showsPalette = true }
@@ -34,8 +40,8 @@ struct ContentView: View {
         .sheet(isPresented: $showsPalette) {
             CommandPalette(items: PaletteItems(
                 library: library,
-                selectedID: selection,
-                select: { selection = $0 },
+                selectedID: selection?.connectionID,
+                select: { selection = .connection($0) },
                 createConnection: { editedProfile = ConnectionProfile() }
             ).all())
         }
@@ -63,7 +69,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if let profile = library.profile(id: selection) {
+        if let profile = library.profile(id: selection?.connectionID) {
             ConnectionScreen(
                 profile: profile,
                 edit: { editedProfile = profile },

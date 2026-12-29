@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     ARCHS: arm64
-    MARKETING_VERSION: 0.5.0
+    MARKETING_VERSION: 0.0.1
     CURRENT_PROJECT_VERSION: 1
     GENERATE_INFOPLIST_FILE: YES
     CODE_SIGN_STYLE: Manual
@@ -37,11 +37,6 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         # Desde macOS 15 el sistema bloquea la red local si falta este texto.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Comalli se conecta a tus servidores de bases de datos en la red local.
-    scheme:
-      environmentVariables:
-        COMALLI_DATA_FOLDER: /tmp/comalli-desarrollo
-      testTargets:
-        - ComalliTests
 
   ComalliTests:
     type: bundle.unit-test
@@ -53,3 +48,19 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.spartansdev.comalli.tests
+
+schemes:
+  Comalli:
+    build:
+      targets:
+        Comalli: all
+        ComalliTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - ComalliTests
+      # Solo en las pruebas: al ejecutar desde Xcode se ven las conexiones reales.
+      environmentVariables:
+        COMALLI_DATA_FOLDER: /tmp/comalli-pruebas

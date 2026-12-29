@@ -25,4 +25,4 @@ jobs:
         run: |
           archive="Comalli-$GITHUB_REF_NAME.zip"
           ditto -c -k --keepParent build/Comalli.app "$archive"
-          gh release create "$GITHUB_REF_NAME" "$archive" --verify-tag --generate-notes
+          gh release create "$GITHUB_REF_NAME" "$archive" --verify-tag --latest --generate-notes

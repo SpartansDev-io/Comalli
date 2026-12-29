@@ -8,7 +8,7 @@ struct PaletteItem: Identifiable {
 }
 
 enum PaletteSearch {
-    private static let limit = 60
+    private static let limit = 300
 
     static func results(for query: String, in items: [PaletteItem]) -> [PaletteItem] {
         let query = query.trimmed.lowercased()

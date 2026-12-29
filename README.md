@@ -1,11 +1,11 @@
 # Comalli
 
-Cliente nativo de macOS para MySQL, MongoDB y Redis en una sola ventana.
-Requiere macOS 14 o posterior y Apple Silicon.
+Cliente nativo de macOS para MySQL, PostgreSQL, MongoDB y Redis en una sola
+ventana. Requiere macOS 14 o posterior y Apple Silicon.
 
 - Árbol de conexiones por proyecto, con búsqueda, y contraseñas en Keychain.
-- Editor SQL para MySQL, filtros JSON para MongoDB y búsqueda de keys con tipo y
-  TTL para Redis. Resultados de 200 filas por página; en Redis puede variar.
+- Editor SQL para MySQL y PostgreSQL, filtros JSON para MongoDB y búsqueda de
+  keys con tipo y TTL para Redis. Resultados de 200 filas por página; en Redis puede variar.
 - Pestañas por conexión que se conservan al cerrar la app, con colores,
   autocompletado del esquema, historial y consultas favoritas.
 - Confirmación antes de un `UPDATE` o `DELETE` sin `WHERE`, un `DROP` o un
@@ -14,21 +14,24 @@ Requiere macOS 14 o posterior y Apple Silicon.
   decides si confirmar o deshacer. También puedes usar `BEGIN` y `COMMIT`.
 - Edición de celdas con doble clic, con el SQL a la vista antes de aplicarlo. La
   consulta debe salir de una sola tabla e incluir su clave primaria.
-- Árbol de tablas con columnas e índices; un clic muestra sus filas.
+- Cada conexión se abre en el árbol y muestra sus bases, tablas, columnas e
+  índices. Con cientos de bases, búscalas por nombre o fija arriba las que más
+  uses. Un clic en una base lleva a una pestaña de esa base; doble clic en una
+  tabla muestra sus filas.
+- Exportar e importar conexiones, sin contraseñas, para llevarlas a otra Mac.
 - Panel dividido, paleta de comandos, fila completa como JSON y exportación a CSV
-  con clic derecho o desde la barra inferior (MySQL y MongoDB).
+  con clic derecho o desde la barra inferior (todos menos Redis).
 - Túnel SSH y autoridad TLS propia (archivo PEM).
 - Conexiones de producción marcadas en rojo y en solo lectura por defecto.
 
 | Atajo       | Qué hace                                                    |
 | ----------- | ----------------------------------------------------------- |
 | `⌘↩`        | Ejecuta la selección o la sentencia donde está el cursor    |
-| `⌘.`        | Cancela la consulta, también en el servidor si es MySQL     |
+| `⌘.`        | Cancela la consulta; en SQL, también en el servidor         |
 | `Esc`       | Muestra u oculta las sugerencias; `Tab` acepta la elegida   |
 | `⌘T` y `⌘W` | Abre y cierra pestañas                                      |
-| `⌘K`        | Paleta: conexiones, tablas, pestañas, favoritas y comandos  |
+| `⌘K`        | Paleta: conexiones, bases, tablas, pestañas y comandos      |
 | `⌘D`        | Divide o une el panel                                       |
-| `⌘B`        | Muestra u oculta el esquema                                 |
 | `⌘Y`        | Historial y favoritas                                       |
 | `⌘C`        | Copia las filas seleccionadas                               |
 
@@ -67,7 +70,7 @@ brew install xcodegen swiftlint
 ```sh
 make lint              # rustfmt, Clippy y SwiftLint
 make test              # pruebas unitarias del núcleo
-make test-integration  # los tres motores en Docker
+make test-integration  # los cuatro motores en Docker
 make test-app          # pruebas de la app
 make app               # genera build/Comalli.app
 ```
@@ -80,7 +83,7 @@ Las reglas del proyecto y la estructura del repositorio están en
 Actualiza `MARKETING_VERSION` en `app/project.yml`, haz commit y crea el tag:
 
 ```sh
-git tag v0.5.0 && git push origin v0.5.0
+git tag v0.0.1 && git push origin v0.0.1
 ```
 
 GitHub Actions compila la app y publica el `.zip` en un Release. El build de
@@ -100,9 +103,11 @@ macOS corre solo con tags `v*`.
 - Mientras una transacción está abierta, bloquea las filas que cambió. Se deshace
   sola tras 2 min sin actividad, y también si se cancela una consulta. Las tablas
   MyISAM no admiten transacciones: ahí el cambio es inmediato.
+- En PostgreSQL una transacción abarca una sola base: mientras esté abierta no se
+  puede consultar otra desde la misma conexión guardada.
 - El túnel usa el `ssh` del sistema, con agente o una clave sin frase, y el
   servidor ya debe estar en `known_hosts`. Dentro del túnel, TLS solo está
-  disponible en MySQL.
+  disponible en MySQL y PostgreSQL.
 - TLS siempre valida el certificado. Uno autofirmado necesita su autoridad.
 - El máximo de cinco conexiones por servidor se aplica a cada conexión guardada. Dos conexiones
   guardadas que apunten al mismo servidor suman las suyas.

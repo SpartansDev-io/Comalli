@@ -41,4 +41,17 @@ struct CompletionEngineTests {
             .completions(in: "SELECT '🌮' FROM ped", at: 20, isManual: false)
         #expect(list?.range == NSRange(location: 17, length: 3))
     }
+
+    @Test func postgresQuotesNamesAndQualifiesSchemas() {
+        let invoices = TableInfo.orders.renamed("Facturas", schema: "ventas")
+        let engine = CompletionEngine(tables: [invoices], engine: .postgres)
+        let suggest = { (text: String) in
+            engine.completions(in: text, at: text.utf16.count, isManual: false)?.items.map(\.text)
+        }
+
+        #expect(suggest("SELECT * FROM fac") == [#"ventas."Facturas""#])
+        #expect(suggest("SELECT * FROM ventas.") == [#""Facturas""#])
+        #expect(SQLText.identifier("a`b", dialect: .mySql) == "`a``b`")
+        #expect(SQLText.identifier("2024", dialect: .postgres) == #""2024""#)
+    }
 }

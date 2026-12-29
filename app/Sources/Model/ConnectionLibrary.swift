@@ -46,7 +46,9 @@ final class ConnectionLibrary {
 
     func groups(matching search: String = "") -> [ProjectGroup] {
         let term = search.trimmed
-        let visible = term.isEmpty ? profiles : profiles.filter { $0.matches(term) }
+        let visible = term.isEmpty ? profiles : profiles.filter { profile in
+            profile.matches(term) || !databases(of: profile, matching: term).isEmpty
+        }
         return Dictionary(grouping: visible) { $0.project.trimmed }
             .map { project, members in
                 ProjectGroup(name: project, profiles: members.sorted { $0.name < $1.name })
@@ -60,6 +62,11 @@ final class ConnectionLibrary {
 
     func status(of id: UUID) -> ConnectionStatus {
         statuses[id] ?? .inactive
+    }
+
+    /// Solo busca en las conexiones que ya leyeron sus bases.
+    func databases(of profile: ConnectionProfile, matching search: String) -> [DatabaseNode] {
+        workspaces.openWorkspace(profile.id)?.databases(matching: search) ?? []
     }
 
     func workspace(for profile: ConnectionProfile) -> Workspace {
@@ -113,6 +120,14 @@ extension ConnectionLibrary {
             copy.name += " (copia)"
             try await save(copy, password: try await password(for: profile.id))
         }
+    }
+
+    /// Añade las que falten y respeta las que ya existen. Devuelve cuántas añadió.
+    func importProfiles(_ imported: [ConnectionProfile]) async throws -> Int {
+        let known = Set(profiles.map(\.id))
+        let new = imported.filter { !known.contains($0.id) }
+        try await replaceProfiles(with: profiles + new)
+        return new.count
     }
 
     func delete(_ id: UUID) async {

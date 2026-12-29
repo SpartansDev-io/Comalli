@@ -6,7 +6,7 @@ enum SyntaxHighlighter {
     /// sugerencias para que escribir siga siendo inmediato.
     static let maximumLength = 50_000
 
-    static func highlight(_ textView: NSTextView) {
+    static func highlight(_ textView: NSTextView, dialect: SqlDialect) {
         guard let storage = textView.textStorage, storage.length <= maximumLength else { return }
         storage.beginEditing()
         storage.addAttribute(
@@ -14,7 +14,7 @@ enum SyntaxHighlighter {
             value: NSColor.labelColor,
             range: NSRange(location: 0, length: storage.length)
         )
-        for span in highlightSql(text: storage.string) {
+        for span in highlightSql(text: storage.string, dialect: dialect) {
             storage.addAttribute(.foregroundColor, value: color(of: span.kind), range: NSRange(span))
         }
         storage.endEditing()

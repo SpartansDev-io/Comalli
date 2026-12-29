@@ -1,5 +1,6 @@
 enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     case mysql
+    case postgres
     case mongodb
     case redis
 
@@ -8,6 +9,7 @@ enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     var displayName: String {
         switch self {
         case .mysql: "MySQL"
+        case .postgres: "PostgreSQL"
         case .mongodb: "MongoDB"
         case .redis: "Redis"
         }
@@ -16,6 +18,7 @@ enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     var defaultPort: UInt16 {
         switch self {
         case .mysql: 3306
+        case .postgres: 5432
         case .mongodb: 27017
         case .redis: 6379
         }
@@ -24,6 +27,7 @@ enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     var symbolName: String {
         switch self {
         case .mysql: "cylinder.split.1x2"
+        case .postgres: "cylinder"
         case .mongodb: "leaf"
         case .redis: "key"
         }
@@ -31,7 +35,7 @@ enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var databaseFieldLabel: String {
         switch self {
-        case .mysql: "Base de datos"
+        case .mysql, .postgres: "Base de datos"
         case .mongodb: "Base de autenticación"
         case .redis: "Índice de base (0-15)"
         }
@@ -39,7 +43,7 @@ enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var queryLabel: String {
         switch self {
-        case .mysql: "SQL"
+        case .mysql, .postgres: "SQL"
         case .mongodb: "Filtro JSON"
         case .redis: "Patrón de keys"
         }
@@ -48,6 +52,7 @@ enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     var initialQuery: String {
         switch self {
         case .mysql: "SHOW TABLES"
+        case .postgres: "SELECT table_schema, table_name FROM information_schema.tables ORDER BY 1, 2"
         case .mongodb: "{}"
         case .redis: "*"
         }
@@ -56,6 +61,7 @@ enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     private var systemDatabases: Set<String> {
         switch self {
         case .mysql: ["information_schema", "mysql", "performance_schema", "sys"]
+        case .postgres: ["postgres"]
         case .mongodb: ["admin", "config", "local"]
         case .redis: []
         }
@@ -66,9 +72,19 @@ enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
         return systemDatabases.contains(database)
     }
 
+    /// Nada en los motores que no hablan SQL, que tampoco tienen transacciones.
+    var dialect: SqlDialect? {
+        switch self {
+        case .mysql: .mySql
+        case .postgres: .postgres
+        case .mongodb, .redis: nil
+        }
+    }
+
     var coreEngine: Engine {
         switch self {
         case .mysql: .mySql
+        case .postgres: .postgres
         case .mongodb: .mongoDb
         case .redis: .redis
         }

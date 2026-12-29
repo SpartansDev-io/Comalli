@@ -9,29 +9,21 @@ struct WorkspaceView: View {
 
     @Environment(ConnectionLibrary.self) private var library
     let workspace: Workspace
-    @AppStorage("showsSchema") private var showsSchema = true
 
     var body: some View {
-        HSplitView {
-            if showsSchema && workspace.profile.engine != .redis {
-                SchemaPanel(workspace: workspace)
-                    .frame(minWidth: 170, idealWidth: 220, maxWidth: 420, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            TabStrip(workspace: workspace)
+            Divider()
+            if workspace.isInTransaction {
+                TransactionBar(workspace: workspace)
             }
-            VStack(spacing: 0) {
-                TabStrip(workspace: workspace, showsSchema: $showsSchema)
-                Divider()
-                if workspace.isInTransaction {
-                    TransactionBar(workspace: workspace)
-                }
-                HSplitView {
-                    ForEach(workspace.visibleTabs) { tab in
-                        QueryView(workspace: workspace, tab: tab)
-                            .overlay(alignment: .top) { focusMark(for: tab) }
-                            .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
-                    }
+            HSplitView {
+                ForEach(workspace.visibleTabs) { tab in
+                    QueryView(workspace: workspace, tab: tab)
+                        .overlay(alignment: .top) { focusMark(for: tab) }
+                        .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .layoutPriority(1)
         }
         // Pudo vencer mientras se veía otra conexión.
         .task { await workspace.refreshTransaction() }
@@ -74,17 +66,11 @@ struct WorkspaceView: View {
 
 private struct TabStrip: View {
     let workspace: Workspace
-    @Binding var showsSchema: Bool
     @State private var renamedTab: QueryTab?
     @State private var newName = ""
 
     var body: some View {
         HStack(spacing: 6) {
-            if workspace.profile.engine != .redis {
-                Button("Esquema", systemImage: "sidebar.squares.left") { showsSchema.toggle() }
-                    .keyboardShortcut("b")
-                    .help("Mostrar u ocultar el esquema (⌘B)")
-            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
                     ForEach(workspace.tabs) { tab in

@@ -2,6 +2,8 @@ import SwiftUI
 
 struct CommandPalette: View {
     @Environment(\.dismiss) private var dismiss
+    var prompt = "Buscar conexiones, bases, tablas, pestañas o comandos"
+    var width: CGFloat = 560
     let items: [PaletteItem]
     @State private var query = ""
     @State private var selection = 0
@@ -10,7 +12,7 @@ struct CommandPalette: View {
     var body: some View {
         let results = PaletteSearch.results(for: query, in: items)
         VStack(spacing: 0) {
-            TextField("Buscar conexiones, tablas, pestañas o comandos", text: $query)
+            TextField(prompt, text: $query)
                 .textFieldStyle(.plain)
                 .font(.title3)
                 .padding(12)
@@ -42,7 +44,7 @@ struct CommandPalette: View {
                 }
             }
         }
-        .frame(width: 560, height: 380)
+        .frame(width: width, height: 380)
         .onAppear { isFocused = true }
         .onExitCommand { dismiss() }
     }

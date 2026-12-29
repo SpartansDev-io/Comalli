@@ -55,6 +55,12 @@ final class QueryTab: Identifiable {
         return name.nilIfEmpty ?? String(summary).nilIfEmpty ?? "Consulta"
     }
 
+    /// Recién abierta: sin nada escrito ni ejecutado.
+    var isUntouched: Bool {
+        page == nil && !isRunning
+            && (text.trimmed.isEmpty || text == workspace?.profile.engine.initialQuery)
+    }
+
     var pageNumber: Int { cursors.count }
     var hasPreviousPage: Bool { cursors.count > 1 }
     var hasNextPage: Bool { page?.nextCursor != nil }

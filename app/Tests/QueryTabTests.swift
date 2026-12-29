@@ -139,8 +139,9 @@ struct QueryTabTests {
         let cell = try EditableCell(
             row: ["7", "ana"],
             column: 1,
-            table: EditableTable(database: "tienda", name: "pedidos", columns: columns),
-            keyColumns: ["id"]
+            table: EditableTable(database: "tienda", schema: nil, name: "pedidos", columns: columns),
+            keyColumns: ["id"],
+            dialect: .mySql
         )
 
         await tab.run()
@@ -162,13 +163,13 @@ struct QueryTabTests {
             EditableColumn(name: "id", isPrimaryKey: true, isBinary: false),
             EditableColumn(name: "foto", isPrimaryKey: false, isBinary: true)
         ]
-        let table = EditableTable(database: "tienda", name: "pedidos", columns: columns)
+        let table = EditableTable(database: "tienda", schema: nil, name: "pedidos", columns: columns)
 
         #expect(throws: CellEditError.missingKey) {
-            try EditableCell(row: ["7", nil], column: 0, table: table, keyColumns: ["id", "linea"])
+            try EditableCell(row: ["7", nil], column: 0, table: table, keyColumns: ["id", "linea"], dialect: .mySql)
         }
         #expect(throws: CellEditError.binary) {
-            try EditableCell(row: ["7", nil], column: 1, table: table, keyColumns: ["id"])
+            try EditableCell(row: ["7", nil], column: 1, table: table, keyColumns: ["id"], dialect: .mySql)
         }
     }
 }

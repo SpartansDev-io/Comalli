@@ -8,7 +8,7 @@ struct CodeEditor: NSViewRepresentable {
 
     @Binding var text: String
     var isEditable = true
-    let highlightsSyntax: Bool
+    let syntax: SqlDialect?
     var focused: () -> Void = {}
     /// Se consulta en cada actualización: dice si debe tomar el teclado.
     var takesFocus: () -> Bool = { false }
@@ -67,8 +67,8 @@ struct CodeEditor: NSViewRepresentable {
 
     private func show(_ text: String, in textView: NSTextView) {
         textView.string = text
-        if highlightsSyntax {
-            SyntaxHighlighter.highlight(textView)
+        if let syntax {
+            SyntaxHighlighter.highlight(textView, dialect: syntax)
         }
     }
 
@@ -107,8 +107,8 @@ struct CodeEditor: NSViewRepresentable {
             editor.text = textView.string
             // Colorear a mitad de un acento muerto lo cancelaría.
             guard !textView.hasMarkedText() else { return }
-            if editor.highlightsSyntax {
-                SyntaxHighlighter.highlight(textView)
+            if let syntax = editor.syntax {
+                SyntaxHighlighter.highlight(textView, dialect: syntax)
             }
             if !isAccepting {
                 suggest(in: textView, isManual: false)

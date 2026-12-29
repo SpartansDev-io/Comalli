@@ -30,6 +30,10 @@ final class WorkspaceRegistry {
         return workspace
     }
 
+    func openWorkspace(_ id: UUID) -> Workspace? {
+        open[id]
+    }
+
     func update(_ profile: ConnectionProfile) {
         open[profile.id]?.update(profile)
     }

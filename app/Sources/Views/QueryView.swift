@@ -15,7 +15,7 @@ struct QueryView: View {
                 controls
                 CodeEditor(
                     text: $tab.text,
-                    highlightsSyntax: engine != .redis,
+                    syntax: syntax,
                     focused: { workspace.selectedTabID = tab.id },
                     takesFocus: { workspace.takeEditorFocus(for: tab) },
                     selectionChanged: { tab.selection = $0 },
@@ -57,15 +57,16 @@ struct QueryView: View {
 
     private var engine: DatabaseEngine { workspace.profile.engine }
 
+    /// Un filtro JSON se lee bien con los colores de SQL.
+    private var syntax: SqlDialect? {
+        engine == .mongodb ? .mySql : engine.dialect
+    }
+
     private var controls: some View {
         HStack {
             Text(engine.queryLabel).foregroundStyle(.secondary)
             if !workspace.targets.isEmpty {
-                Picker("Consultar en", selection: $tab.target) {
-                    ForEach(workspace.targets, id: \.self) { Text($0).tag(Optional($0)) }
-                }
-                .labelsHidden()
-                .fixedSize()
+                TargetPicker(workspace: workspace, tab: tab)
             }
             Spacer()
             Button("Historial", systemImage: "clock") { showsHistory = true }
@@ -127,7 +128,7 @@ struct QueryView: View {
             } description: {
                 Text(errorMessage).textSelection(.enabled)
             }
-        } else if let affectedRows = tab.page?.affectedRows {
+        } else if let affectedRows = tab.page?.affectedRows, tab.page?.columns.isEmpty == true {
             ContentUnavailableView(
                 "Listo",
                 systemImage: "checkmark.circle",
@@ -143,7 +144,7 @@ struct QueryView: View {
                 revision: tab.revision,
                 position: tab.position,
                 actions: ResultGrid.Actions(
-                    edit: engine == .mysql ? { row, column in
+                    edit: engine.dialect != nil ? { row, column in
                         reporting { editedCell = try await workspace.editableCell(in: page, row: row, column: column) }
                     } : nil,
                     showJSON: tab.canReadAgain ? { row in

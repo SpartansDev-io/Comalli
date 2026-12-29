@@ -35,11 +35,18 @@ struct EditableCell: Identifiable, Equatable, Sendable {
     let column: String
     let value: String?
     private let table: EditableTable
+    private let dialect: SqlDialect
     private let key: [CellValue]
 
     /// - Parameter keyColumns: la clave primaria completa de la tabla. El
     ///   resultado no dice si le falta alguna columna.
-    init(row: [String?], column index: Int, table: EditableTable, keyColumns: [String]) throws {
+    init(
+        row: [String?],
+        column index: Int,
+        table: EditableTable,
+        keyColumns: [String],
+        dialect: SqlDialect
+    ) throws {
         let column = table.columns[index]
         guard !column.isBinary else { throw CellEditError.binary }
         guard (row[index]?.count ?? 0) <= Self.maximumLength else { throw CellEditError.tooLong }
@@ -51,14 +58,15 @@ struct EditableCell: Identifiable, Equatable, Sendable {
 
         self.column = column.name
         self.table = table
+        self.dialect = dialect
         self.key = key.map { CellValue(column: $0.0.name, value: $0.1) }
         value = row[index]
     }
 
     func sql(settingTo newValue: String?) -> String {
         updateCellSql(edit: CellEdit(
-            database: table.database,
-            table: table.name,
+            dialect: dialect,
+            table: table,
             change: CellValue(column: column, value: newValue),
             key: key
         ))

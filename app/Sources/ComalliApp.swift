@@ -15,7 +15,13 @@ struct ComalliApp: App {
         }
         .defaultSize(width: 900, height: 560)
         // Quita «Cerrar» del menú: cerraría la ventana sin preguntar.
-        .commands { CommandGroup(replacing: .saveItem) {} }
+        .commands {
+            CommandGroup(replacing: .saveItem) {}
+            CommandGroup(replacing: .importExport) {
+                Button("Importar conexiones…") { ConnectionTransfer.importConnections(into: library) }
+                Button("Exportar conexiones…") { ConnectionTransfer.exportConnections(of: library) }
+            }
+        }
     }
 }
 

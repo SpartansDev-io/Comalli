@@ -14,6 +14,7 @@ struct PaletteItems {
         return (workspace.map(tabs) ?? [])
             + (workspace.map(commands) ?? [])
             + connections
+            + (workspace.map(databases) ?? [])
             + (workspace.map(tables) ?? [])
             + (workspace.map(favorites) ?? [])
     }
@@ -26,7 +27,15 @@ struct PaletteItems {
             symbol: "plus",
             action: createConnection
         )
-        return [new] + library.profiles.map { profile in
+        let transfer = [
+            PaletteItem(id: "importar", title: "Importar conexiones…", detail: "", symbol: "square.and.arrow.down") {
+                ConnectionTransfer.importConnections(into: library)
+            },
+            PaletteItem(id: "exportar", title: "Exportar conexiones…", detail: "", symbol: "square.and.arrow.up") {
+                ConnectionTransfer.exportConnections(of: library)
+            }
+        ]
+        return [new] + transfer + library.profiles.map { profile in
             PaletteItem(
                 id: "conexion-\(profile.id)",
                 title: profile.name,
@@ -78,23 +87,34 @@ struct PaletteItems {
         ]
     }
 
-    private func tables(of workspace: Workspace) -> [PaletteItem] {
-        if workspace.profile.engine == .mongodb {
-            return workspace.targets.map { browse($0, in: $0, workspace: workspace) }
-        }
-        return workspace.schemas.sorted { $0.key < $1.key }.flatMap { target, tables in
-            tables.map { browse($0.name, in: target, workspace: workspace) }
+    private func databases(of workspace: Workspace) -> [PaletteItem] {
+        guard workspace.profile.engine.dialect != nil else { return [] }
+        return workspace.databases.map { node in
+            PaletteItem(id: "base-\(node.name)", title: node.name, detail: "Base", symbol: "cylinder") {
+                workspace.show(database: node.name)
+            }
         }
     }
 
-    private func browse(_ table: String, in target: String, workspace: Workspace) -> PaletteItem {
-        PaletteItem(
-            id: "tabla-\(target)-\(table)",
-            title: table,
-            detail: table == target ? "Colección" : target,
-            symbol: "tablecells"
-        ) {
-            Task { await workspace.browse(table, in: target) }
+    private func tables(of workspace: Workspace) -> [PaletteItem] {
+        if workspace.profile.engine == .mongodb {
+            return workspace.targets.map { target in
+                PaletteItem(id: "tabla-\(target)", title: target, detail: "Colección", symbol: "tablecells") {
+                    Task { await workspace.browse(nil, in: target) }
+                }
+            }
+        }
+        return workspace.schemas.sorted { $0.key < $1.key }.flatMap { target, tables in
+            tables.map { table in
+                PaletteItem(
+                    id: "tabla-\(target)-\(table.displayName)",
+                    title: table.displayName,
+                    detail: target,
+                    symbol: "tablecells"
+                ) {
+                    Task { await workspace.browse(table, in: target) }
+                }
+            }
         }
     }
 

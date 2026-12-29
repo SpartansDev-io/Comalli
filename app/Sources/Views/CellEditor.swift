@@ -20,7 +20,7 @@ struct CellEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Editar \(cell.column)").font(.headline)
-            CodeEditor(text: $text, isEditable: !isNull, highlightsSyntax: false)
+            CodeEditor(text: $text, isEditable: !isNull, syntax: nil)
                 .border(.separator)
                 .frame(height: 110)
                 .opacity(isNull ? 0.4 : 1)

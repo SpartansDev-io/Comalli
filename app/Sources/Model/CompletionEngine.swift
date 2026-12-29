@@ -37,11 +37,10 @@ struct CompletionEngine {
         let qualifier = Self.qualifier(before: typed.startIndex, in: text)
         guard isManual || qualifier != nil || typed.count >= Self.minimumPrefix else { return nil }
 
-        let statement = engine == .mysql
-            ? SQLText.statement(in: text, at: location) ?? text
-            : text
+        let statement = engine.dialect
+            .flatMap { SQLText.statement(in: text, at: location, dialect: $0) } ?? text
         let candidates = if let qualifier {
-            columns(of: tablesNamed(qualifier, in: statement))
+            columns(of: tablesNamed(qualifier, in: statement)) + tables(inSchema: qualifier)
         } else {
             unqualifiedCandidates(for: statement)
         }
@@ -50,11 +49,11 @@ struct CompletionEngine {
     }
 
     private func unqualifiedCandidates(for statement: String) -> [Completion] {
-        guard engine == .mysql else { return columns(of: tables) }
+        guard engine.dialect != nil else { return columns(of: tables) }
         let mentioned = Set(Self.words(of: statement).map { $0.lowercased() })
         let used = tables.filter { mentioned.contains($0.name.lowercased()) }
         return columns(of: used)
-            + tables.map { Completion(text: identifier($0.name), kind: .table, detail: "tabla") }
+            + tables.map { Completion(text: identifier($0), kind: .table, detail: "tabla") }
             + sqlKeywords().map { Completion(text: $0, kind: .keyword, detail: "") }
     }
 
@@ -66,7 +65,16 @@ struct CompletionEngine {
     }
 
     private func identifier(_ name: String) -> String {
-        engine == .mysql ? SQLText.identifier(name) : name
+        engine.dialect.map { SQLText.identifier(name, dialect: $0) } ?? name
+    }
+
+    private func identifier(_ table: TableInfo) -> String {
+        engine.dialect.map { SQLText.identifier(table, dialect: $0) } ?? table.name
+    }
+
+    private func tables(inSchema schema: String) -> [Completion] {
+        tables.filter { $0.schema?.caseInsensitiveCompare(schema) == .orderedSame }
+            .map { Completion(text: identifier($0.name), kind: .table, detail: "tabla") }
     }
 
     /// El calificador puede ser la tabla o un alias, como en `pedidos AS p`.
@@ -101,7 +109,8 @@ extension CompletionEngine {
     private static func qualifier(before index: String.Index, in text: String) -> String? {
         let before = text[..<index]
         guard before.last == "." else { return nil }
-        let name = before.dropLast().last == "`" ? before.dropLast(2) : before.dropLast()
+        let isQuoted = ["`", "\""].contains(before.dropLast().last)
+        let name = isQuoted ? before.dropLast(2) : before.dropLast()
         return String(trailingWord(of: name)).nilIfEmpty
     }
 
