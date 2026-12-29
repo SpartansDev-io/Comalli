@@ -65,6 +65,10 @@ struct ResultGrid: NSViewRepresentable {
         let cell: NSTextField
         let row: Int
         let column: Int
+        /// Lo que tenía al abrirla, para volver con Esc.
+        let initial: String?
+        /// Lo último que se dejó pendiente.
+        var staged: String?
     }
 
     @MainActor
@@ -84,7 +88,7 @@ struct ResultGrid: NSViewRepresentable {
 
         func show(_ page: QueryPage, revision: Int, position: Int, in table: NSTableView) {
             guard revision != self.revision else { return }
-            cancelEditing()
+            closeField()
             self.revision = revision
             self.table = table
             if columns != page.columns {

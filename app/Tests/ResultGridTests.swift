@@ -114,7 +114,8 @@ struct ResultGridTests {
         #expect(commits.count == 1)
 
         try await type("y", column: 0, then: #selector(NSResponder.cancelOperation))
-        #expect(commits.count == 1)
+        // Al escribir ya queda pendiente; Esc devuelve el valor anterior.
+        #expect(commits == ["x", "y", "1"])
         #expect(coordinator.editing == nil)
     }
 
@@ -125,12 +126,50 @@ struct ResultGridTests {
         }
         let field = try #require(coordinator.editing?.cell)
         field.stringValue = text
+        coordinator.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         press(selector)
     }
 
     private func press(_ selector: Selector) {
         guard let field = coordinator.editing?.cell else { return }
         _ = coordinator.control(field, textView: NSTextView(), doCommandBy: selector)
+    }
+
+    @Test func theMenuActsOnTheClickedCell() {
+        let table = ClickedTableView()
+        var cleared: [Int] = []
+        var opened: [Int] = []
+        func show(isReadOnly: Bool) -> NSMenu {
+            coordinator.actions = ResultGrid.Actions(
+                canEditInline: { _, _ in true },
+                commit: { _, _, _ in },
+                openEditor: { _, _ in },
+                openRow: { opened.append($0) },
+                rowTitle: "Editar fila",
+                clear: { _, column in cleared.append(column) },
+                isReadOnly: isReadOnly
+            )
+            let menu = coordinator.makeMenu()
+            coordinator.menuNeedsUpdate(menu)
+            return menu
+        }
+        let page = QueryPage(
+            columns: ["a"], rows: [["1"]], nextCursor: nil, affectedRows: nil,
+            startedTransaction: false, editable: nil, rowIds: []
+        )
+        coordinator.show(page, revision: 1, position: 1, in: table)
+
+        let menu = show(isReadOnly: false)
+        #expect(menu.items.last?.title == "Editar fila")
+        menu.update()
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "Poner NULL"))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "Editar fila"))
+        #expect(cleared == [0])
+        #expect(opened == [0])
+
+        let locked = show(isReadOnly: true)
+        let enabled = locked.items.filter { !$0.isSeparatorItem && coordinator.validateMenuItem($0) }
+        #expect(enabled.map(\.title) == ["Copiar celda", "Editar fila"])
     }
 
     @Test func marksChangedCells() {
@@ -148,4 +187,9 @@ struct ResultGridTests {
         #expect(cell(row: 0, column: 0)?.drawsBackground == true)
         #expect(coordinator.tabSeparated([0]) == "2")
     }
+}
+
+private final class ClickedTableView: NSTableView {
+    override var clickedRow: Int { 0 }
+    override var clickedColumn: Int { 0 }
 }

@@ -1,7 +1,8 @@
 import AppKit
 
 /// Escribir en la propia tabla: Intro acepta, Esc cancela y Tab pasa a la celda
-/// siguiente. Nada llega al servidor hasta guardar.
+/// siguiente. Cada letra queda pendiente al momento, para que guardar, ejecutar o
+/// salir con la celda abierta no la pierdan; nada llega al servidor hasta guardar.
 extension ResultGrid.Coordinator: NSTextFieldDelegate {
     func beginEditing(row: Int, column: Int) {
         guard let actions, let table else { return }
@@ -21,19 +22,16 @@ extension ResultGrid.Coordinator: NSTextFieldDelegate {
         beginEditing(row: table.selectedRow, column: column)
     }
 
-    func cancelEditing() {
-        closeField()
-    }
-
     private func openField(row: Int, column: Int, in table: NSTableView) {
         let index = table.column(withIdentifier: .init(String(column)))
         table.scrollRowToVisible(row)
         table.scrollColumnToVisible(index)
         guard let cell = table.view(atColumn: index, row: row, makeIfNecessary: true) as? NSTextField
         else { return }
-        editing = ResultGrid.OpenField(cell: cell, row: row, column: column)
-        cell.stringValue = value(row: row, column: column) ?? ""
-        cell.placeholderString = value(row: row, column: column) == nil ? "NULL" : nil
+        let initial = value(row: row, column: column)
+        editing = ResultGrid.OpenField(cell: cell, row: row, column: column, initial: initial, staged: initial)
+        cell.stringValue = initial ?? ""
+        cell.placeholderString = initial == nil ? "NULL" : nil
         cell.textColor = .labelColor
         cell.backgroundColor = .textBackgroundColor
         cell.drawsBackground = true
@@ -49,7 +47,7 @@ extension ResultGrid.Coordinator: NSTextFieldDelegate {
 
     /// Deja la celda como una etiqueta, porque la tabla la reutiliza. Olvidarla
     /// antes evita aceptar el texto al quitarle el teclado.
-    private func closeField(keepsKeyboard: Bool = true) {
+    func closeField(keepsKeyboard: Bool = true) {
         guard let field = editing else { return }
         let cell = field.cell
         editing = nil
@@ -66,14 +64,22 @@ extension ResultGrid.Coordinator: NSTextFieldDelegate {
     @discardableResult
     private func acceptField(keepsKeyboard: Bool = true) -> ResultGrid.OpenField? {
         guard let field = editing else { return nil }
-        let text = field.cell.stringValue
-        let previous = value(row: field.row, column: field.column)
+        stage(field.cell.stringValue)
         closeField(keepsKeyboard: keepsKeyboard)
-        // Una celda NULL donde no se escribió nada sigue siendo NULL.
-        if text != previous ?? "" {
-            actions?.commit(text, field.row, field.column)
-        }
         return field
+    }
+
+    private func stage(_ text: String?) {
+        guard let field = editing else { return }
+        // Una celda NULL que queda vacía sigue siendo NULL.
+        let value = text?.isEmpty == true && field.initial == nil ? nil : text
+        guard value != field.staged else { return }
+        editing?.staged = value
+        actions?.commit(value, field.row, field.column)
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        stage(editing?.cell.stringValue)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -81,6 +87,7 @@ extension ResultGrid.Coordinator: NSTextFieldDelegate {
         case #selector(NSResponder.insertNewline):
             acceptField()
         case #selector(NSResponder.cancelOperation):
+            stage(editing?.initial)
             closeField()
         case #selector(NSResponder.insertTab):
             moveField(by: 1)
