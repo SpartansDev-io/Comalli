@@ -29,6 +29,9 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
   plan de ejecución.
 - Fila, documento o key completa editable, con validación de JSON. En MongoDB y
   Redis, si alguien más cambió el dato, se avisa y no se guarda.
+- El JSON se ve con sangría y con los colores de VS Code, con llaves y corchetes
+  de un color por nivel. Si estaba guardado en una sola línea, así se vuelve a
+  guardar; sin cambios no se toca.
 - En Redis se editan el nombre, el valor y el TTL (`90 s`, `15 m`, `2 h`, `7 d`, o
   vacío para que no expire). Las listas, hashes, sets y zsets se abren completos.
 - Cada conexión se abre en el árbol y muestra sus bases, tablas, columnas e

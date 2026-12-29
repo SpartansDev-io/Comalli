@@ -8,7 +8,7 @@ struct CodeEditor: NSViewRepresentable {
 
     @Binding var text: String
     var isEditable = true
-    let syntax: SqlDialect?
+    let syntax: CodeSyntax?
     var focused: () -> Void = {}
     /// Se consulta en cada actualización: dice si debe tomar el teclado.
     var takesFocus: () -> Bool = { false }
@@ -24,7 +24,7 @@ struct CodeEditor: NSViewRepresentable {
             coordinator?.takeFocusIfNeeded(textView)
         }
         textView.delegate = context.coordinator
-        textView.dialect = { [weak coordinator = context.coordinator] in coordinator?.editor.syntax }
+        textView.syntax = { [weak coordinator = context.coordinator] in coordinator?.editor.syntax }
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
@@ -71,7 +71,7 @@ struct CodeEditor: NSViewRepresentable {
     private func show(_ text: String, in textView: NSTextView) {
         textView.string = text
         if let syntax {
-            SyntaxHighlighter.highlight(textView, dialect: syntax)
+            SyntaxHighlighter.highlight(textView, syntax: syntax)
         }
     }
 
@@ -111,7 +111,7 @@ struct CodeEditor: NSViewRepresentable {
             // Colorear a mitad de un acento muerto lo cancelaría.
             guard !textView.hasMarkedText() else { return }
             if let syntax = editor.syntax {
-                SyntaxHighlighter.highlight(textView, dialect: syntax)
+                SyntaxHighlighter.highlight(textView, syntax: syntax)
             }
             if !isAccepting {
                 suggest(in: textView, isManual: false)
@@ -191,7 +191,7 @@ struct CodeEditor: NSViewRepresentable {
 final class FocusReportingTextView: NSTextView {
     var focused: (() -> Void)?
     var attached: ((NSTextView) -> Void)?
-    var dialect: (() -> SqlDialect?)?
+    var syntax: (() -> CodeSyntax?)?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
