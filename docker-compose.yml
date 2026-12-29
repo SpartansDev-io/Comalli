@@ -17,6 +17,19 @@ services:
       interval: 2s
       retries: 60
 
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: comalli-test
+      POSTGRES_DB: comalli
+    ports: ["127.0.0.1:35432:5432"]
+    tmpfs: /var/lib/postgresql
+    healthcheck:
+      # Por TCP: el servidor temporal de inicialización solo escucha en el socket.
+      test: pg_isready --host=127.0.0.1 --username=postgres
+      interval: 2s
+      retries: 60
+
   mongo:
     image: mongo:9.0
     command: --wiredTigerCacheSizeGB 0.25

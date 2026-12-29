@@ -1,4 +1,4 @@
-//! Núcleo de conexiones de Comalli para `MySQL`, `MongoDB` y Redis.
+//! Núcleo de conexiones de Comalli para `MySQL`, `PostgreSQL`, `MongoDB` y Redis.
 
 mod config;
 mod csv;
@@ -18,8 +18,8 @@ pub use query::{ExportSummary, QueryPage, QueryRequest, RowRequest, TransactionM
 pub use schema::{ColumnInfo, IndexInfo, TableInfo};
 pub use session::ServerInfo;
 pub use sql::{
-    CellEdit, CellValue, EditableColumn, EditableTable, StatementRisk, SyntaxKind, TextSpan,
-    update_cell_sql,
+    CellEdit, CellValue, EditableColumn, EditableTable, SqlDialect, StatementRisk, SyntaxKind,
+    TextSpan, update_cell_sql,
 };
 
 uniffi::setup_scaffolding!();

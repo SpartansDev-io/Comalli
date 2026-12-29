@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use mysql_async::Conn;
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::task::AbortHandle;
 use tokio::time::sleep;
@@ -9,26 +8,31 @@ use tokio::time::sleep;
 /// Una transacción olvidada bloquea filas para todos los demás.
 pub const TRANSACTION_TIMEOUT: Duration = Duration::from_mins(2);
 
-struct Pinned {
-    connection: Conn,
+struct Pinned<C> {
+    connection: C,
     expiry: AbortHandle,
 }
 
 /// Conexión con una transacción abierta. Mientras exista, todas las consultas
-/// pasan por ella; al soltarla, el pool la reinicia y el servidor deshace.
-#[derive(Default)]
-pub struct TransactionSlot {
-    pinned: Arc<Mutex<Option<Pinned>>>,
+/// pasan por ella; al soltarla, el servidor deshace.
+pub struct TransactionSlot<C> {
+    pinned: Arc<Mutex<Option<Pinned<C>>>>,
 }
 
 /// Turno exclusivo sobre la transacción abierta.
-pub struct TransactionTurn<'a> {
-    slot: &'a TransactionSlot,
-    guard: MutexGuard<'a, Option<Pinned>>,
+pub struct TransactionTurn<'a, C> {
+    slot: &'a TransactionSlot<C>,
+    guard: MutexGuard<'a, Option<Pinned<C>>>,
 }
 
-impl TransactionSlot {
-    pub async fn turn(&self) -> TransactionTurn<'_> {
+impl<C> TransactionSlot<C> {
+    pub fn empty() -> Self {
+        Self {
+            pinned: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub async fn turn(&self) -> TransactionTurn<'_, C> {
         TransactionTurn {
             slot: self,
             guard: self.pinned.lock().await,
@@ -40,15 +44,15 @@ impl TransactionSlot {
     }
 }
 
-impl TransactionTurn<'_> {
+impl<C: Send + 'static> TransactionTurn<'_, C> {
     /// Quien la toma debe devolverla con `keep`; si no, se deshace.
-    pub fn take(&mut self) -> Option<Conn> {
+    pub fn take(&mut self) -> Option<C> {
         let pinned = self.guard.take()?;
         pinned.expiry.abort();
         Some(pinned.connection)
     }
 
-    pub fn keep(&mut self, connection: Conn) {
+    pub fn keep(&mut self, connection: C) {
         let pinned = Arc::clone(&self.slot.pinned);
         let expiry = tokio::spawn(async move {
             sleep(TRANSACTION_TIMEOUT).await;

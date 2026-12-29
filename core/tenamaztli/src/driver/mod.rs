@@ -1,6 +1,7 @@
 mod cell;
 mod mongo;
 mod mysql;
+mod postgres;
 mod redis;
 mod slot;
 mod transaction;
@@ -50,7 +51,7 @@ pub trait DatabaseDriver: Send + Sync {
         columns: Vec<String>,
         path: PathBuf,
     ) -> Result<ExportSummary>;
-    /// Solo `MySQL` las admite.
+    /// Solo `MySQL` y `PostgreSQL` las admiten.
     async fn has_open_transaction(&self) -> bool {
         false
     }
@@ -65,6 +66,7 @@ pub trait DatabaseDriver: Send + Sync {
 pub fn create_driver(config: ConnectionConfig, route: Route) -> Arc<dyn DatabaseDriver> {
     match config.engine {
         Engine::MySql => Arc::new(mysql::MySqlDriver::new(config, route)),
+        Engine::Postgres => Arc::new(postgres::PostgresDriver::new(config, route)),
         Engine::MongoDb => Arc::new(mongo::MongoDriver::new(config, route)),
         Engine::Redis => Arc::new(redis::RedisDriver::new(config, route)),
     }

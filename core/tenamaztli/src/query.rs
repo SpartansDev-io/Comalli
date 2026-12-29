@@ -17,9 +17,9 @@ pub enum TransactionMode {
 pub struct QueryRequest {
     /// Identifica la ejecución para poder cancelarla.
     pub id: String,
-    /// SQL en `MySQL`, filtro JSON en `MongoDB` y patrón de keys en Redis.
+    /// SQL en `MySQL` y `PostgreSQL`, filtro JSON en `MongoDB` y patrón de keys en Redis.
     pub text: String,
-    /// Base de datos en `MySQL` o `base.colección` en `MongoDB`.
+    /// Base de datos en `MySQL` y `PostgreSQL`, o `base.colección` en `MongoDB`.
     pub target: Option<String>,
     /// `next_cursor` de la página anterior, o nada para la primera.
     pub cursor: Option<String>,

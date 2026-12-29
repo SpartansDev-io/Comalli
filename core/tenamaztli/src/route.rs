@@ -62,9 +62,9 @@ fn validate(ssh: &SshTunnel, config: &ConnectionConfig) -> Result<()> {
             detail: "el host o el usuario de SSH no es válido".into(),
         });
     }
-    if config.use_tls && config.engine != Engine::MySql {
+    if config.use_tls && !matches!(config.engine, Engine::MySql | Engine::Postgres) {
         return Err(ConnectionError::InvalidConfig {
-            detail: "TLS dentro de un túnel SSH solo está disponible en MySQL".into(),
+            detail: "TLS dentro de un túnel SSH solo está disponible en MySQL y PostgreSQL".into(),
         });
     }
     Ok(())

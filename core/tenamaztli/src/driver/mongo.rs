@@ -189,6 +189,7 @@ impl DatabaseDriver for MongoDriver {
             add_fields(&mut columns, &cursor.deserialize_current()?);
         }
         Ok(vec![TableInfo {
+            schema: None,
             name: collection.to_owned(),
             columns,
             indexes: self.indexes(database, collection).await?,

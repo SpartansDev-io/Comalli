@@ -23,8 +23,8 @@ use crate::csv::CsvFile;
 use crate::error::{ConnectionError, Result};
 use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest, TransactionMode};
 use crate::route::Route;
-use crate::schema::{ColumnInfo, IndexInfo, TableInfo};
-use crate::sql::{EditableColumn, EditableTable, Statement, StatementKind, identifier};
+use crate::schema::{ColumnInfo, IndexInfo, TableInfo, TableName};
+use crate::sql::{EditableColumn, EditableTable, SqlDialect, Statement, StatementKind, identifier};
 
 /// `ER_DBACCESS_DENIED`, `ER_ACCESS_DENIED` y `ER_ACCESS_DENIED_NO_PASSWORD`.
 const ACCESS_DENIED_CODES: [u16; 3] = [1044, 1045, 1698];
@@ -33,6 +33,7 @@ const ACCESS_DENIED_CODES: [u16; 3] = [1044, 1045, 1698];
 const MAX_POOL_SIZE: usize = MAX_CONNECTIONS_PER_SERVER - 1;
 /// Una base con más columnas completa el autocompletado con las primeras.
 const MAX_DESCRIBED_COLUMNS: usize = 10_000;
+const DIALECT: SqlDialect = SqlDialect::MySql;
 const BINARY_CHARSET: u16 = 63;
 const UNSUPPORTED_PREPARED_STATEMENT: u16 = 1295;
 
@@ -40,7 +41,7 @@ pub struct MySqlDriver {
     config: ConnectionConfig,
     route: Route,
     pool: Slot<Pool>,
-    transaction: TransactionSlot,
+    transaction: TransactionSlot<Conn>,
 }
 
 impl MySqlDriver {
@@ -49,7 +50,7 @@ impl MySqlDriver {
             config,
             route,
             pool: Slot::empty(),
-            transaction: TransactionSlot::default(),
+            transaction: TransactionSlot::empty(),
         }
     }
 
@@ -108,7 +109,7 @@ impl MySqlDriver {
 
     async fn select_database(&self, connection: &mut Conn, target: Option<&str>) -> Result<()> {
         if let Some(database) = target.or(self.config.database.as_deref()) {
-            let statement = format!("USE {}", identifier(database));
+            let statement = format!("USE {}", identifier(database, DIALECT));
             connection.query_drop(statement).await?;
         }
         Ok(())
@@ -154,7 +155,7 @@ impl MySqlDriver {
     async fn settle(
         &self,
         mut connection: Conn,
-        mut turn: Option<TransactionTurn<'_>>,
+        mut turn: Option<TransactionTurn<'_, Conn>>,
     ) -> Result<()> {
         // El estado que acompaña a un error o a un conjunto de filas puede ser
         // anterior; el del `ping` siempre es el actual.
@@ -195,7 +196,7 @@ impl MySqlDriver {
 struct Lease<'a> {
     kill_switch: KillSwitch,
     connection: Conn,
-    turn: Option<TransactionTurn<'a>>,
+    turn: Option<TransactionTurn<'a, Conn>>,
     /// La transacción se abrió para esta operación.
     is_new: bool,
 }
@@ -296,14 +297,14 @@ impl DatabaseDriver for MySqlDriver {
                      FROM information_schema.columns WHERE table_schema = DATABASE()
                      ORDER BY table_name, ordinal_position LIMIT {MAX_DESCRIBED_COLUMNS}"
                 ),
-                |(table, name, data_type, is_primary_key, is_nullable): (String, _, _, _, _)| {
+                |(table, name, data_type, is_primary_key, is_nullable): (_, _, _, _, _)| {
                     let column = ColumnInfo {
                         name,
                         data_type,
                         is_primary_key,
                         is_nullable,
                     };
-                    (table, column)
+                    (table_name(table), column)
                 },
             )
             .await?;
@@ -313,7 +314,7 @@ impl DatabaseDriver for MySqlDriver {
     }
 
     async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
-        let statement = Statement::parse(&request.text)?;
+        let statement = Statement::parse(&request.text, DIALECT)?;
         if self.config.read_only && statement.kind == StatementKind::Write {
             return Err(ConnectionError::ReadOnly);
         }
@@ -335,7 +336,7 @@ impl DatabaseDriver for MySqlDriver {
     }
 
     async fn full_row(&self, request: RowRequest) -> Result<String> {
-        let statement = Statement::parse_read(&request.query.text)?;
+        let statement = Statement::parse_read(&request.query.text, DIALECT)?;
         let offset = parse_offset(request.query.cursor.as_deref())? + request.index as usize;
         let mut lease = self
             .lease(request.query.target.as_deref(), request.query.transaction)
@@ -351,7 +352,7 @@ impl DatabaseDriver for MySqlDriver {
         _columns: Vec<String>,
         path: PathBuf,
     ) -> Result<ExportSummary> {
-        let statement = Statement::parse_read(&request.text)?;
+        let statement = Statement::parse_read(&request.text, DIALECT)?;
         let mut lease = self
             .lease(request.target.as_deref(), request.transaction)
             .await?;
@@ -420,7 +421,11 @@ async fn read_page<P: Protocol>(
     })
 }
 
-async fn read_indexes(connection: &mut Conn) -> Result<Vec<(String, IndexInfo)>> {
+fn table_name(name: String) -> TableName {
+    TableName { schema: None, name }
+}
+
+async fn read_indexes(connection: &mut Conn) -> Result<Vec<(TableName, IndexInfo)>> {
     // Un índice sobre una expresión no tiene columna.
     let query = format!(
         "SELECT table_name, index_name, COALESCE(column_name, '(expresión)'), non_unique = 0
@@ -433,7 +438,7 @@ async fn read_indexes(connection: &mut Conn) -> Result<Vec<(String, IndexInfo)>>
             columns: vec![column],
             is_unique,
         };
-        (table, index)
+        (table_name(table), index)
     });
     Ok(entries.await?)
 }
@@ -540,6 +545,7 @@ fn editable_table(columns: &[Column]) -> Option<EditableTable> {
     let is_editable = !first.org_table_ref().is_empty() && columns.iter().all(has_same_origin);
     is_editable.then(|| EditableTable {
         database: first.schema_str().into_owned(),
+        schema: None,
         name: first.org_table_str().into_owned(),
         columns: columns
             .iter()

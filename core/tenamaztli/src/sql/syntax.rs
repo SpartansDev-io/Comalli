@@ -1,12 +1,12 @@
-use super::lexer::{Lexeme, LexemeKind, lex, lex_code};
-use super::statement::main_verb;
+use super::lexer::{Lexeme, LexemeKind, SqlDialect, lex, lex_code};
+use super::statement::{main_verb, writes_in_with};
 
 const KEYWORDS: &str = "ADD ALL ALTER ANALYZE AND AS ASC BEGIN BETWEEN BY CALL CASE CHANGE CHECK \
     COLLATE COLUMN COMMIT CONSTRAINT CREATE CROSS CURRENT_DATE CURRENT_TIMESTAMP DATABASE DEFAULT \
     DELETE DESC DESCRIBE DISTINCT DROP DUPLICATE ELSE END EXCEPT EXISTS EXPLAIN FALSE FOR FOREIGN \
-    FROM FULL FUNCTION GROUP HAVING IF IGNORE IN INDEX INNER INSERT INTERSECT INTERVAL INTO IS JOIN \
+    FROM FULL FUNCTION GROUP HAVING IF IGNORE IN INDEX INNER INSERT ILIKE INTERSECT INTERVAL INTO IS JOIN \
     KEY LEFT LIKE LIMIT MODIFY NATURAL NOT NULL OFFSET ON OR ORDER OUTER OVER PARTITION PRIMARY \
-    PROCEDURE RECURSIVE REFERENCES REGEXP RENAME REPLACE RIGHT ROLLBACK SELECT SET SHOW START TABLE \
+    PROCEDURE RECURSIVE REFERENCES REGEXP RENAME REPLACE RETURNING RIGHT ROLLBACK SELECT SET SHOW START TABLE \
     TABLES THEN TRANSACTION TRIGGER TRUE TRUNCATE UNION UNIQUE UPDATE USE USING VALUES VIEW WHEN \
     WHERE WINDOW WITH";
 const IMPLICIT_COMMIT_VERBS: [&str; 22] = [
@@ -78,9 +78,9 @@ pub fn sql_keywords() -> Vec<String> {
 
 /// Los tramos sin color especial se omiten.
 #[uniffi::export]
-pub fn highlight_sql(text: &str) -> Vec<TextSpan> {
+pub fn highlight_sql(text: &str, dialect: SqlDialect) -> Vec<TextSpan> {
     let mut converter = Utf16Converter::new(text);
-    lex(text)
+    lex(text, dialect)
         .iter()
         .filter_map(|lexeme| {
             let kind = syntax_kind(lexeme)?;
@@ -91,9 +91,9 @@ pub fn highlight_sql(text: &str) -> Vec<TextSpan> {
 
 /// Cada sentencia sin su `;` ni los comentarios que la rodean.
 #[uniffi::export]
-pub fn split_sql(text: &str) -> Vec<TextSpan> {
+pub fn split_sql(text: &str, dialect: SqlDialect) -> Vec<TextSpan> {
     let mut converter = Utf16Converter::new(text);
-    lex_code(text)
+    lex_code(text, dialect)
         .split(|lexeme| lexeme.text == ";")
         .filter_map(|statement| Some((statement.first()?.start, statement.last()?.end())))
         .map(|(start, end)| converter.span(start, end, SyntaxKind::Statement))
@@ -101,11 +101,14 @@ pub fn split_sql(text: &str) -> Vec<TextSpan> {
 }
 
 #[uniffi::export]
-pub fn sql_risk(text: &str) -> StatementRisk {
-    let lexemes = lex_code(text);
+pub fn sql_risk(text: &str, dialect: SqlDialect) -> StatementRisk {
+    let lexemes = lex_code(text, dialect);
     let Some(verb) = main_verb(&lexemes) else {
         return StatementRisk::None;
     };
+    if dialect == SqlDialect::Postgres && writes_in_with(&lexemes) {
+        return StatementRisk::ChangesRows;
+    }
     let has_word = |word: &str| {
         lexemes
             .iter()
@@ -113,7 +116,7 @@ pub fn sql_risk(text: &str) -> StatementRisk {
     };
     match verb.text.to_ascii_uppercase().as_str() {
         "UPDATE" | "DELETE" if !has_word("WHERE") => StatementRisk::MissingWhere,
-        "UPDATE" | "DELETE" => StatementRisk::ChangesRows,
+        "UPDATE" | "DELETE" | "MERGE" => StatementRisk::ChangesRows,
         "DROP" | "TRUNCATE" => StatementRisk::Irreversible,
         "ALTER" if has_word("DROP") => StatementRisk::Irreversible,
         _ => StatementRisk::None,
@@ -121,9 +124,13 @@ pub fn sql_risk(text: &str) -> StatementRisk {
 }
 
 /// `MySQL` confirma la transacción abierta antes de ejecutar estas sentencias.
+/// `PostgreSQL` nunca lo hace.
 #[uniffi::export]
-pub fn sql_commits_implicitly(text: &str) -> bool {
-    let lexemes = lex_code(text);
+pub fn sql_commits_implicitly(text: &str, dialect: SqlDialect) -> bool {
+    if dialect == SqlDialect::Postgres {
+        return false;
+    }
+    let lexemes = lex_code(text, dialect);
     let Some(verb) = main_verb(&lexemes) else {
         return false;
     };
@@ -139,8 +146,8 @@ pub fn sql_commits_implicitly(text: &str) -> bool {
 /// Indica si guardar el texto en disco dejaría una contraseña a la vista, como
 /// en `CREATE USER … IDENTIFIED BY`.
 #[uniffi::export]
-pub fn sql_mentions_credentials(text: &str) -> bool {
-    lex_code(text)
+pub fn sql_mentions_credentials(text: &str, dialect: SqlDialect) -> bool {
+    lex_code(text, dialect)
         .split(|lexeme| lexeme.text == ";")
         .any(sets_credentials)
 }
@@ -208,6 +215,8 @@ impl<'a> Utf16Converter<'a> {
 mod tests {
     use super::*;
 
+    const MYSQL: SqlDialect = SqlDialect::MySql;
+
     fn slice(text: &str, span: TextSpan) -> String {
         let units: Vec<u16> = text.encode_utf16().collect();
         let start = span.start as usize;
@@ -218,7 +227,7 @@ mod tests {
     fn splits_statements_with_utf16_positions() {
         let text = "-- 🌮\nSELECT '🌮;ñ'; ;\nUPDATE t SET a = 1 -- fin";
 
-        let statements: Vec<String> = split_sql(text)
+        let statements: Vec<String> = split_sql(text, MYSQL)
             .into_iter()
             .map(|span| slice(text, span))
             .collect();
@@ -230,7 +239,7 @@ mod tests {
     fn highlights_by_kind() {
         let text = "select `ñ`, 'x' from t -- fin";
 
-        let spans: Vec<(String, SyntaxKind)> = highlight_sql(text)
+        let spans: Vec<(String, SyntaxKind)> = highlight_sql(text, MYSQL)
             .into_iter()
             .map(|span| (slice(text, span), span.kind))
             .collect();
@@ -266,7 +275,7 @@ mod tests {
             ("ALTER TABLE t ADD a INT", StatementRisk::None),
             ("SELECT 1", StatementRisk::None),
         ] {
-            assert_eq!(sql_risk(sql), risk, "{sql}");
+            assert_eq!(sql_risk(sql, MYSQL), risk, "{sql}");
         }
     }
 
@@ -279,19 +288,36 @@ mod tests {
             "CHECK TABLE t",
             "SET PASSWORD = 'x'",
         ] {
-            assert!(sql_commits_implicitly(sql), "{sql}");
+            assert!(sql_commits_implicitly(sql, MYSQL), "{sql}");
         }
         for sql in ["UPDATE t SET a = 1", "SELECT 1", "SET @a = 1", "COMMIT"] {
-            assert!(!sql_commits_implicitly(sql), "{sql}");
+            assert!(!sql_commits_implicitly(sql, MYSQL), "{sql}");
         }
     }
 
     #[test]
     fn recognizes_statements_with_credentials() {
         assert!(sql_mentions_credentials(
-            "SELECT 1; create user ana identified by 'x'"
+            "SELECT 1; create user ana identified by 'x'",
+            MYSQL
         ));
-        assert!(sql_mentions_credentials("SET PASSWORD = 'x'"));
-        assert!(!sql_mentions_credentials("SELECT password FROM usuarios"));
+        assert!(sql_mentions_credentials("SET PASSWORD = 'x'", MYSQL));
+        assert!(!sql_mentions_credentials(
+            "SELECT password FROM usuarios",
+            MYSQL
+        ));
+    }
+
+    #[test]
+    fn follows_the_rules_of_postgres() {
+        let dialect = SqlDialect::Postgres;
+        let hidden = "WITH a AS (DELETE FROM t RETURNING *) SELECT * FROM a";
+        assert_eq!(sql_risk(hidden, dialect), StatementRisk::ChangesRows);
+        assert_eq!(split_sql("DO $$ a; b $$; SELECT 1", dialect).len(), 2);
+        assert!(!sql_commits_implicitly("CREATE TABLE t (a INT)", dialect));
+        assert!(sql_mentions_credentials(
+            "ALTER ROLE ana PASSWORD 'x'",
+            dialect
+        ));
     }
 }

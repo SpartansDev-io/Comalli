@@ -28,6 +28,7 @@ fn manager() -> ConnectionManager {
 fn config(engine: Engine) -> ConnectionConfig {
     let (port, username) = match engine {
         Engine::MySql => (33306, Some("root")),
+        Engine::Postgres => (35432, Some("postgres")),
         Engine::MongoDb => (37017, Some("root")),
         Engine::Redis => (36379, None),
     };
@@ -57,6 +58,14 @@ async fn mysql_connections() -> mysql_async::Result<usize> {
         .await?;
     probe.disconnect().await?;
     Ok(count.unwrap_or_default())
+}
+
+async fn postgres_connections() -> Result<i64, tokio_postgres::Error> {
+    let uri = format!("host=127.0.0.1 port=35432 user=postgres password={PASSWORD}");
+    let (probe, socket) = tokio_postgres::connect(&uri, tokio_postgres::NoTls).await?;
+    tokio::spawn(socket);
+    let query = "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'Comalli'";
+    probe.query_one(query, &[]).await?.try_get(0)
 }
 
 async fn mongo_connections() -> mongodb::error::Result<usize> {
@@ -96,7 +105,7 @@ async fn redis_connections() -> redis::RedisResult<usize> {
 /// Fuerza a cada driver a abrir tantos sockets como se permita.
 async fn ping_simultaneously(manager: &Arc<ConnectionManager>) -> Result<(), ConnectionError> {
     let mut pings = JoinSet::new();
-    for id in ["mysql", "mongo", "redis"].repeat(SIMULTANEOUS_PINGS) {
+    for id in ["mysql", "postgres", "mongo", "redis"].repeat(SIMULTANEOUS_PINGS) {
         let manager = Arc::clone(manager);
         pings.spawn(async move { manager.ping(id.into()).await });
     }
@@ -110,10 +119,11 @@ async fn ping_simultaneously(manager: &Arc<ConnectionManager>) -> Result<(), Con
 
 #[tokio::test]
 #[ignore = "requiere docker-compose"]
-async fn three_engines_stay_connected_at_once_within_the_limit() {
+async fn every_engine_stays_connected_at_once_within_the_limit() {
     let manager = Arc::new(manager());
     for (id, engine, version) in [
         ("mysql", Engine::MySql, "9.7"),
+        ("postgres", Engine::Postgres, "18."),
         ("mongo", Engine::MongoDb, "9.0"),
         ("redis", Engine::Redis, "8.12"),
     ] {
@@ -126,17 +136,18 @@ async fn three_engines_stay_connected_at_once_within_the_limit() {
 
     let open = [
         mysql_connections().await.unwrap(),
+        postgres_connections().await.unwrap().try_into().unwrap(),
         mongo_connections().await.unwrap(),
         redis_connections().await.unwrap(),
     ];
-    println!("sockets por servidor [mysql, mongo, redis]: {open:?}");
+    println!("sockets por servidor [mysql, postgres, mongo, redis]: {open:?}");
     assert!(
         open.iter()
             .all(|count| (1..=MAX_CONNECTIONS_PER_SERVER).contains(count)),
         "sockets por servidor: {open:?}"
     );
 
-    for id in ["mysql", "mongo", "redis"] {
+    for id in ["mysql", "postgres", "mongo", "redis"] {
         manager.disconnect(id.into()).await;
         assert_eq!(
             manager.ping(id.into()).await,
@@ -148,7 +159,12 @@ async fn three_engines_stay_connected_at_once_within_the_limit() {
 #[tokio::test]
 #[ignore = "requiere docker-compose"]
 async fn wrong_password_is_reported_as_authentication_error() {
-    for engine in [Engine::MySql, Engine::MongoDb, Engine::Redis] {
+    for engine in [
+        Engine::MySql,
+        Engine::Postgres,
+        Engine::MongoDb,
+        Engine::Redis,
+    ] {
         let mut config = config(engine);
         config.password = Some("incorrecta".into());
 
@@ -169,7 +185,12 @@ async fn closed_port_is_reported_as_unreachable() {
         .and_then(|listener| listener.local_addr())
         .unwrap()
         .port();
-    for engine in [Engine::MySql, Engine::MongoDb, Engine::Redis] {
+    for engine in [
+        Engine::MySql,
+        Engine::Postgres,
+        Engine::MongoDb,
+        Engine::Redis,
+    ] {
         let mut config = config(engine);
         config.port = free_port;
 

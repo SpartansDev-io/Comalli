@@ -4,6 +4,7 @@ use std::fmt;
 pub enum Engine {
     #[default]
     MySql,
+    Postgres,
     MongoDb,
     Redis,
 }
@@ -29,7 +30,8 @@ pub struct ConnectionConfig {
     /// Redis el índice numérico.
     pub database: Option<String>,
     pub use_tls: bool,
-    /// Archivo PEM de una autoridad propia, además de las públicas en `MySQL`.
+    /// Archivo PEM de una autoridad propia, además de las públicas en `MySQL` y
+    /// `PostgreSQL`.
     pub ca_path: Option<String>,
     pub ssh: Option<SshTunnel>,
     /// Hace que el núcleo rechace cualquier escritura.

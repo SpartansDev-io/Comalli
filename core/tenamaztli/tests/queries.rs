@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use tenamaztli::{
     CellEdit, CellValue, ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver,
-    Engine, QueryPage, QueryRequest, RowRequest, TransactionMode, update_cell_sql,
+    Engine, QueryPage, QueryRequest, RowRequest, SqlDialect, TransactionMode, update_cell_sql,
 };
 
 const ID: &str = "consulta";
@@ -26,6 +26,7 @@ impl Session {
     async fn open(engine: Engine, read_only: bool) -> Result<Self, ConnectionError> {
         let (port, username, target) = match engine {
             Engine::MySql => (33306, Some("root"), Some("comalli")),
+            Engine::Postgres => (35432, Some("postgres"), Some("comalli")),
             Engine::MongoDb => (37017, Some("root"), Some("tienda.pedidos")),
             Engine::Redis => (36379, None, None),
         };
@@ -461,8 +462,8 @@ async fn mysql_edits_a_cell_identified_by_its_primary_key() {
     };
     let tricky = r"C:\'ñ🌮";
     let sql = update_cell_sql(&CellEdit {
-        database: table.database,
-        table: table.name,
+        dialect: SqlDialect::MySql,
+        table,
         change: cell("texto", tricky),
         key: vec![cell("id", "1")],
     });
