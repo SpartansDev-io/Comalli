@@ -38,6 +38,8 @@ pub enum SyntaxKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum StatementRisk {
     None,
+    /// Cambia filas: conviene ver cuántas antes de confirmar.
+    ChangesRows,
     /// `UPDATE` o `DELETE` que afecta a toda la tabla.
     MissingWhere,
     /// Borra estructura o datos sin posibilidad de deshacer.
@@ -86,6 +88,7 @@ pub fn sql_risk(text: &str) -> StatementRisk {
     };
     match verb.text.to_ascii_uppercase().as_str() {
         "UPDATE" | "DELETE" if !has_word("WHERE") => StatementRisk::MissingWhere,
+        "UPDATE" | "DELETE" => StatementRisk::ChangesRows,
         "DROP" | "TRUNCATE" => StatementRisk::Irreversible,
         "ALTER" if has_word("DROP") => StatementRisk::Irreversible,
         _ => StatementRisk::None,
@@ -212,7 +215,7 @@ mod tests {
                 StatementRisk::MissingWhere,
             ),
             ("DELETE FROM t -- WHERE id = 1", StatementRisk::MissingWhere),
-            ("DELETE FROM t WHERE id = 1", StatementRisk::None),
+            ("DELETE FROM t WHERE id = 1", StatementRisk::ChangesRows),
             (
                 "WITH x AS (SELECT 1) DELETE FROM t",
                 StatementRisk::MissingWhere,

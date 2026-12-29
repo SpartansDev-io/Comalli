@@ -1,3 +1,5 @@
+use crate::sql::EditableTable;
+
 #[derive(Debug, Clone, Default, uniffi::Record)]
 pub struct QueryRequest {
     /// Identifica la ejecución para poder cancelarla.
@@ -18,4 +20,6 @@ pub struct QueryPage {
     pub next_cursor: Option<String>,
     /// Solo en sentencias que escriben.
     pub affected_rows: Option<u64>,
+    /// Solo si todas las columnas salen de una misma tabla.
+    pub editable: Option<EditableTable>,
 }

@@ -14,6 +14,9 @@ struct WorkspaceView: View {
         VStack(spacing: 0) {
             TabStrip(workspace: workspace)
             Divider()
+            if workspace.isInTransaction {
+                TransactionBar(workspace: workspace)
+            }
             if let tab = workspace.selectedTab {
                 QueryView(workspace: workspace, tab: tab).id(tab.id)
             }

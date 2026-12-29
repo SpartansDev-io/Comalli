@@ -1,13 +1,17 @@
+use std::path::PathBuf;
+
 use async_trait::async_trait;
+use mysql_async::consts::{ColumnFlags, ColumnType, StatusFlags};
 use mysql_async::prelude::{Protocol, Queryable};
 use mysql_async::{
-    Conn, Error, OptsBuilder, Pool, PoolConstraints, PoolOpts, QueryResult, Row, SslOpts,
+    Column, Conn, Error, OptsBuilder, Pool, PoolConstraints, PoolOpts, QueryResult, Row, SslOpts,
 };
 use tokio::runtime::Handle;
 use tokio::time::timeout;
 
 use super::cell::value_cell;
 use super::slot::Slot;
+use super::transaction::{TransactionSlot, TransactionTurn};
 use super::{
     CONNECT_TIMEOUT, DatabaseDriver, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER, PAGE_SIZE,
     QUERY_TIMEOUT, next_offset, parse_offset,
@@ -15,8 +19,9 @@ use super::{
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
 use crate::query::{QueryPage, QueryRequest};
+use crate::route::Route;
 use crate::schema::{ColumnInfo, TableInfo};
-use crate::sql::{Statement, StatementKind};
+use crate::sql::{EditableColumn, EditableTable, Statement, StatementKind, identifier};
 
 /// `ER_DBACCESS_DENIED`, `ER_ACCESS_DENIED` y `ER_ACCESS_DENIED_NO_PASSWORD`.
 const ACCESS_DENIED_CODES: [u16; 3] = [1044, 1045, 1698];
@@ -25,18 +30,23 @@ const ACCESS_DENIED_CODES: [u16; 3] = [1044, 1045, 1698];
 const MAX_POOL_SIZE: usize = MAX_CONNECTIONS_PER_SERVER - 1;
 /// Una base con más columnas completa el autocompletado con las primeras.
 const MAX_DESCRIBED_COLUMNS: usize = 10_000;
+const BINARY_CHARSET: u16 = 63;
 const UNSUPPORTED_PREPARED_STATEMENT: u16 = 1295;
 
 pub struct MySqlDriver {
     config: ConnectionConfig,
+    route: Route,
     pool: Slot<Pool>,
+    transaction: TransactionSlot,
 }
 
 impl MySqlDriver {
-    pub fn new(config: ConnectionConfig) -> Self {
+    pub fn new(config: ConnectionConfig, route: Route) -> Self {
         Self {
             config,
+            route,
             pool: Slot::empty(),
+            transaction: TransactionSlot::default(),
         }
     }
 
@@ -52,14 +62,14 @@ impl MySqlDriver {
             .with_inactive_connection_ttl(IDLE_TIMEOUT);
         let config = &self.config;
         Ok(OptsBuilder::default()
-            .ip_or_hostname(&config.host)
-            .tcp_port(config.port)
+            .ip_or_hostname(&self.route.host)
+            .tcp_port(self.route.port)
             .user(config.username.as_ref())
             .pass(config.password.as_ref())
             .db_name(config.database.as_ref())
             // Sin esto el driver abre un segundo socket para migrar a uno Unix.
             .prefer_socket(false)
-            .ssl_opts(config.use_tls.then(SslOpts::default))
+            .ssl_opts(config.use_tls.then(|| self.tls_options()))
             // Las consultas del editor rara vez se repiten: guardarlas gasta RAM
             // aquí y en el servidor.
             .stmt_cache_size(0)
@@ -80,13 +90,55 @@ impl MySqlDriver {
         setup
     }
 
+    fn tls_options(&self) -> SslOpts {
+        let roots = self.config.ca_path.iter();
+        let options = SslOpts::default()
+            .with_root_certs(roots.map(|path| PathBuf::from(path).into()).collect());
+        if self.route.is_tunneled() {
+            // El certificado lleva el nombre del servidor, no el del túnel.
+            options.with_danger_tls_hostname_override(Some(self.config.host.clone()))
+        } else {
+            options
+        }
+    }
+
     async fn connection(&self, target: Option<&str>) -> Result<Conn> {
         let mut connection = self.pool.get()?.get_conn().await?;
-        if let Some(database) = target.or(self.config.database.as_deref()) {
-            let quoted = database.replace('`', "``");
-            connection.query_drop(format!("USE `{quoted}`")).await?;
-        }
+        self.select_database(&mut connection, target).await?;
         Ok(connection)
+    }
+
+    async fn select_database(&self, connection: &mut Conn, target: Option<&str>) -> Result<()> {
+        if let Some(database) = target.or(self.config.database.as_deref()) {
+            let statement = format!("USE {}", identifier(database));
+            connection.query_drop(statement).await?;
+        }
+        Ok(())
+    }
+
+    /// Un `BEGIN` deja la conexión apartada hasta que la transacción termine.
+    async fn settle(
+        &self,
+        mut connection: Conn,
+        mut turn: Option<TransactionTurn<'_>>,
+    ) -> Result<()> {
+        // El estado que acompaña a un error o a un conjunto de filas puede ser
+        // anterior; el del `ping` siempre es el actual.
+        connection.ping().await?;
+        let is_open = connection.last_ok_packet().is_some_and(|packet| {
+            packet
+                .status_flags()
+                .contains(StatusFlags::SERVER_STATUS_IN_TRANS)
+        });
+        if is_open {
+            if turn.is_none() {
+                turn = Some(self.transaction.turn().await);
+            }
+            if let Some(turn) = &mut turn {
+                turn.keep(connection);
+            }
+        }
+        Ok(())
     }
 
     async fn execute(
@@ -202,14 +254,43 @@ impl DatabaseDriver for MySqlDriver {
             return Err(ConnectionError::ReadOnly);
         }
         let offset = parse_offset(request.cursor.as_deref())?;
-        let mut connection = self.connection(request.target.as_deref()).await?;
+        let mut turn = Some(self.transaction.turn().await);
+        let pinned = turn.as_mut().and_then(TransactionTurn::take);
+        let mut connection = if let Some(mut connection) = pinned {
+            let target = request.target.as_deref();
+            self.select_database(&mut connection, target).await?;
+            connection
+        } else {
+            // Sin transacción abierta, las consultas corren en paralelo.
+            turn = None;
+            self.connection(request.target.as_deref()).await?
+        };
         let mut kill_switch = KillSwitch::new(connection.id(), self.options()?);
         let outcome = self.execute(&mut connection, &statement, offset).await;
         kill_switch.disarm();
-        outcome
+        if turn.is_some() || statement.kind == StatementKind::Write {
+            self.settle(connection, turn).await?;
+        }
+        let mut page = outcome?;
+        if self.config.read_only {
+            page.editable = None;
+        }
+        Ok(page)
+    }
+
+    async fn has_open_transaction(&self) -> bool {
+        self.transaction.is_open().await
+    }
+
+    async fn end_transaction(&self, commit: bool) -> Result<()> {
+        let pinned = self.transaction.turn().await.take();
+        let mut connection = pinned.ok_or(ConnectionError::TransactionLost)?;
+        let statement = if commit { "COMMIT" } else { "ROLLBACK" };
+        Ok(connection.query_drop(statement).await?)
     }
 
     async fn disconnect(&self) {
+        drop(self.transaction.turn().await.take());
         if let Some(pool) = self.pool.take() {
             // Un fallo al despedirse no es accionable: el socket ya se soltó.
             let _ = pool.disconnect().await;
@@ -229,9 +310,8 @@ async fn read_page<P: Protocol>(
     kind: StatementKind,
     offset: usize,
 ) -> Result<QueryPage> {
-    let columns: Vec<String> = result.columns().map_or_else(Vec::new, |columns| {
-        columns.iter().map(|c| c.name_str().into_owned()).collect()
-    });
+    let metadata = result.columns().unwrap_or_default();
+    let columns = metadata.iter().map(|c| c.name_str().into_owned()).collect();
     let mut to_skip = match kind {
         StatementKind::Listing => offset,
         StatementKind::Select | StatementKind::Write => 0,
@@ -254,7 +334,44 @@ async fn read_page<P: Protocol>(
         rows,
         next_cursor: next_offset(offset, fetched),
         affected_rows,
+        editable: editable_table(&metadata),
     })
+}
+
+/// Una expresión no tiene tabla de origen, y un `JOIN` tiene varias: ninguno de
+/// los dos se puede editar. El alias distingue una tabla unida consigo misma.
+fn editable_table(columns: &[Column]) -> Option<EditableTable> {
+    let first = columns.first()?;
+    let has_same_origin = |column: &Column| {
+        column.schema_ref() == first.schema_ref()
+            && column.table_ref() == first.table_ref()
+            && column.org_table_ref() == first.org_table_ref()
+            && !column.org_name_ref().is_empty()
+    };
+    let is_editable = !first.org_table_ref().is_empty() && columns.iter().all(has_same_origin);
+    is_editable.then(|| EditableTable {
+        database: first.schema_str().into_owned(),
+        name: first.org_table_str().into_owned(),
+        columns: columns
+            .iter()
+            .map(|column| EditableColumn {
+                name: column.org_name_str().into_owned(),
+                is_primary_key: column.flags().contains(ColumnFlags::PRI_KEY_FLAG),
+                is_binary: is_binary(column),
+            })
+            .collect(),
+    })
+}
+
+/// Los números y fechas también declaran el juego binario, pero son texto legible.
+fn is_binary(column: &Column) -> bool {
+    match column.column_type() {
+        ColumnType::MYSQL_TYPE_BIT | ColumnType::MYSQL_TYPE_GEOMETRY => true,
+        ColumnType::MYSQL_TYPE_STRING
+        | ColumnType::MYSQL_TYPE_VAR_STRING
+        | ColumnType::MYSQL_TYPE_BLOB => column.character_set() == BINARY_CHARSET,
+        _ => false,
+    }
 }
 
 fn row_cells(mut row: Row) -> Vec<Option<String>> {

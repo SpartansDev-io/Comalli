@@ -178,6 +178,14 @@ extension ConnectionLibrary {
         }
     }
 
+    func hasOpenTransaction(_ profile: ConnectionProfile) async -> Bool {
+        await manager.hasOpenTransaction(id: profile.id.uuidString)
+    }
+
+    func endTransaction(_ profile: ConnectionProfile, commit: Bool) async throws {
+        try await manager.endTransaction(id: profile.id.uuidString, commit: commit)
+    }
+
     func cancelQuery(id: String) {
         manager.cancelQuery(queryId: id)
     }

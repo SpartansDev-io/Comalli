@@ -7,10 +7,11 @@ struct QueryTabTests {
     private let shop = ConnectionProfile(name: "Pedidos")
     /// Las pestañas no retienen a la biblioteca.
     private let library: ConnectionLibrary
+    private let manager = FakeManager()
     private let tab: QueryTab
 
     init() throws {
-        library = .fake(profiles: MemoryStore([shop]))
+        library = .fake(profiles: MemoryStore([shop]), manager: manager)
         tab = try #require(library.workspace(for: shop).selectedTab)
     }
 
@@ -45,7 +46,7 @@ struct QueryTabTests {
     @Test func failureKeepsTheReasonAndMarksTheConnection() async throws {
         let library = ConnectionLibrary.fake(
             profiles: MemoryStore([shop]),
-            failure: .Unreachable(detail: "sin red")
+            manager: FakeManager(failure: .Unreachable(detail: "sin red"))
         )
         let tab = try #require(library.workspace(for: shop).selectedTab)
 
@@ -78,5 +79,66 @@ struct QueryTabTests {
 
         await tab.execute(risk.text)
         #expect(tab.page != nil)
+    }
+
+    @Test func changingRowsWaitsInATransactionUntilConfirmed() async throws {
+        let workspace = library.workspace(for: shop)
+        tab.text = "UPDATE pedidos SET total = 0 WHERE id = 1"
+
+        await tab.run()
+        #expect(tab.page?.affectedRows == 1)
+        #expect(workspace.isInTransaction)
+
+        try await workspace.endTransaction(commit: true)
+        #expect(!workspace.isInTransaction)
+        #expect(await manager.server.executed == ["START TRANSACTION", tab.text, "COMMIT"])
+        await #expect(throws: ConnectionError.TransactionLost) {
+            try await workspace.endTransaction(commit: true)
+        }
+    }
+
+    @Test func nothingToConfirmWhenNoRowChanges() async {
+        tab.text = "DELETE FROM pedidos WHERE cliente = 'nadie'"
+
+        await tab.run()
+
+        #expect(tab.page?.affectedRows == 0)
+        #expect(await manager.server.executed.last == "ROLLBACK")
+    }
+
+    @Test func editingACellCommitsOnlyIfTheRowChanged() async throws {
+        let columns = ["id", "cliente"].map {
+            EditableColumn(name: $0, isPrimaryKey: $0 == "id", isBinary: false)
+        }
+        let cell = try EditableCell(
+            row: ["7", "ana"],
+            column: 1,
+            table: EditableTable(database: "tienda", name: "pedidos", columns: columns),
+            keyColumns: ["id"]
+        )
+
+        try await tab.apply("eva", to: cell)
+        let sql = "UPDATE `tienda`.`pedidos` SET `cliente` = 'eva' WHERE `id` = '7' LIMIT 1"
+        #expect(await manager.server.executed.prefix(3) == ["START TRANSACTION", sql, "COMMIT"])
+
+        await #expect(throws: CellEditError.rowNotUpdated) {
+            try await tab.apply("nadie", to: cell)
+        }
+        #expect(await manager.server.executed.last == "ROLLBACK")
+    }
+
+    @Test func aCellNeedsItsWholePrimaryKey() {
+        let columns = [
+            EditableColumn(name: "id", isPrimaryKey: true, isBinary: false),
+            EditableColumn(name: "foto", isPrimaryKey: false, isBinary: true)
+        ]
+        let table = EditableTable(database: "tienda", name: "pedidos", columns: columns)
+
+        #expect(throws: CellEditError.missingKey) {
+            try EditableCell(row: ["7", nil], column: 0, table: table, keyColumns: ["id", "linea"])
+        }
+        #expect(throws: CellEditError.binary) {
+            try EditableCell(row: ["7", nil], column: 1, table: table, keyColumns: ["id"])
+        }
     }
 }
