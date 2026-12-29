@@ -16,7 +16,8 @@ core/                 Workspace de Rust
 app/                  App SwiftUI (macOS 14+, Apple Silicon)
   project.yml         Definición de XcodeGen; el .xcodeproj no se versiona
   Sources/            Código de la app
-  Assets.xcassets/    Ícono de la app
+  Icon/               SVG originales del ícono (`icon-small` para 16 y 32 px)
+  Assets.xcassets/    Ícono exportado a PNG
   Tests/              Pruebas unitarias de la app
 scripts/              Empaquetado del XCFramework y de la app
 .github/workflows/    CI en Linux con cada push; release en macOS con tags v*
@@ -68,5 +69,5 @@ Antes de cada commit, `make lint` y `make test` deben pasar.
   contraseñas viven solo en Keychain; el JSON de conexiones no las incluye.
 - Redis: usar `SCAN`, nunca `KEYS`.
 - Toda lectura de datos lleva límite.
-- Conexiones lazy, máximo 2 por servidor, timeout de 5 s y cierre tras 5 min de
+- Conexiones lazy, máximo 5 por servidor, timeout de 5 s y cierre tras 5 min de
   inactividad.

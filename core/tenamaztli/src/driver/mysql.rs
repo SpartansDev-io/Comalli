@@ -3,11 +3,10 @@ use mysql_async::prelude::Queryable;
 use mysql_async::{Error, OptsBuilder, Pool, PoolConstraints, PoolOpts, SslOpts};
 
 use super::slot::Slot;
-use super::{DatabaseDriver, IDLE_TIMEOUT};
+use super::{DatabaseDriver, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
 
-const POOL_LIMITS: (usize, usize) = (0, 2);
 /// `ER_DBACCESS_DENIED`, `ER_ACCESS_DENIED` y `ER_ACCESS_DENIED_NO_PASSWORD`.
 const ACCESS_DENIED_CODES: [u16; 3] = [1044, 1045, 1698];
 
@@ -25,11 +24,11 @@ impl MySqlDriver {
     }
 
     fn options(&self) -> Result<OptsBuilder> {
-        let (min, max) = POOL_LIMITS;
-        let limits =
-            PoolConstraints::new(min, max).ok_or_else(|| ConnectionError::InvalidConfig {
+        let limits = PoolConstraints::new(0, MAX_CONNECTIONS_PER_SERVER).ok_or_else(|| {
+            ConnectionError::InvalidConfig {
                 detail: "límites de pool inválidos".into(),
-            })?;
+            }
+        })?;
         let pool_options = PoolOpts::default()
             .with_constraints(limits)
             // Por defecto es cero: cada operación abriría un socket nuevo.

@@ -9,9 +9,11 @@ use tenamaztli::{
     ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver, Engine,
 };
 use tokio::net::TcpListener;
+use tokio::task::JoinSet;
 
 const PASSWORD: &str = "comalli-test";
-const MAX_CONNECTIONS_PER_SERVER: usize = 2;
+const MAX_CONNECTIONS_PER_SERVER: usize = 5;
+const SIMULTANEOUS_PINGS: usize = 40;
 
 struct SilentObserver;
 
@@ -92,10 +94,25 @@ async fn redis_connections() -> redis::RedisResult<usize> {
     Ok(clients.lines().count() - 1)
 }
 
+/// Fuerza a cada driver a abrir tantos sockets como se permita.
+async fn ping_simultaneously(manager: &Arc<ConnectionManager>) -> Result<(), ConnectionError> {
+    let mut pings = JoinSet::new();
+    for id in ["mysql", "mongo", "redis"].repeat(SIMULTANEOUS_PINGS) {
+        let manager = Arc::clone(manager);
+        pings.spawn(async move { manager.ping(id.into()).await });
+    }
+    pings
+        .join_all()
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()
+        .map(drop)
+}
+
 #[tokio::test]
 #[ignore = "requiere docker-compose"]
 async fn three_engines_stay_connected_at_once_within_the_limit() {
-    let manager = manager();
+    let manager = Arc::new(manager());
     for (id, engine, version) in [
         ("mysql", Engine::MySql, "9.7"),
         ("mongo", Engine::MongoDb, "9.0"),
@@ -106,15 +123,14 @@ async fn three_engines_stay_connected_at_once_within_the_limit() {
         assert!(info.latency_ms > 0.0);
     }
 
-    for id in ["mysql", "mongo", "redis"] {
-        manager.ping(id.into()).await.unwrap();
-    }
+    ping_simultaneously(&manager).await.unwrap();
 
     let open = [
         mysql_connections().await.unwrap(),
         mongo_connections().await.unwrap(),
         redis_connections().await.unwrap(),
     ];
+    println!("sockets por servidor [mysql, mongo, redis]: {open:?}");
     assert!(
         open.iter()
             .all(|count| (1..=MAX_CONNECTIONS_PER_SERVER).contains(count)),

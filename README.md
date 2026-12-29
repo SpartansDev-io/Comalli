@@ -63,5 +63,5 @@ macOS corre solo con tags `v*`.
 
 - MongoDB se conecta a un único host. No acepta URIs `mongodb+srv://`.
 - TLS valida contra autoridades públicas; no acepta certificados autofirmados.
-- El máximo de dos conexiones se aplica a cada conexión guardada. Dos conexiones
+- El máximo de cinco conexiones por servidor se aplica a cada conexión guardada. Dos conexiones
   guardadas que apunten al mismo servidor suman las suyas.

@@ -8,8 +8,8 @@ use mongodb::options::{
     ClientOptions, Credential, ServerAddress, ServerMonitoringMode, Tls, TlsOptions,
 };
 
-use super::DatabaseDriver;
 use super::slot::Slot;
+use super::{DatabaseDriver, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
 
@@ -18,9 +18,8 @@ const DEFAULT_AUTH_DATABASE: &str = "admin";
 /// Menor que `CONNECT_TIMEOUT` para que el driver alcance a informar la causa
 /// real en lugar de un simple tiempo agotado.
 const SERVER_SELECTION_TIMEOUT: Duration = Duration::from_secs(4);
-/// El driver abre un socket de monitoreo aparte del pool; uno de cada uno suma
-/// el máximo de dos por servidor.
-const MAX_POOL_SIZE: u32 = 1;
+/// El driver abre un socket de monitoreo aparte del pool, y también cuenta.
+const MAX_POOL_SIZE: u32 = MAX_CONNECTIONS_PER_SERVER as u32 - 1;
 
 pub struct MongoDriver {
     config: ConnectionConfig,
@@ -63,7 +62,8 @@ impl MongoDriver {
             .app_name(APP_NAME.to_owned())
             .direct_connection(true)
             .max_pool_size(MAX_POOL_SIZE)
-            // El modo streaming abriría un tercer socket para medir el RTT.
+            .max_idle_time(IDLE_TIMEOUT)
+            // El modo streaming abriría otro socket para medir el RTT.
             .server_monitoring_mode(ServerMonitoringMode::Poll)
             .connect_timeout(SERVER_SELECTION_TIMEOUT)
             .server_selection_timeout(SERVER_SELECTION_TIMEOUT)

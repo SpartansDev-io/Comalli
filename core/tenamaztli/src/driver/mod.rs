@@ -12,10 +12,13 @@ use crate::config::{ConnectionConfig, Engine};
 use crate::error::Result;
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Los sockets se abren solo si hay operaciones simultáneas que los necesiten.
+pub const MAX_CONNECTIONS_PER_SERVER: usize = 5;
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// Contrato común de los motores. Crear un driver no abre sockets: eso ocurre
-/// en `connect`. Entre todos sus sockets no puede pasar de dos por servidor.
+/// en `connect`. Entre todos sus sockets no puede pasar de
+/// `MAX_CONNECTIONS_PER_SERVER`.
 #[async_trait]
 pub trait DatabaseDriver: Send + Sync {
     async fn connect(&self) -> Result<()>;
