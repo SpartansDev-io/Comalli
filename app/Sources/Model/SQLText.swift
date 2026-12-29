@@ -29,24 +29,42 @@ enum SQLText {
         if selection.length > 0, let range = Range(selection, in: text) {
             return String(text[range])
         }
-        guard let dialect = engine.dialect else { return text }
-        return statement(in: text, at: selection.location, dialect: dialect) ?? text
+        return statement(in: text, at: selection.location, engine: engine) ?? text
     }
 
     static func statements(in text: String, engine: DatabaseEngine) -> [String] {
-        guard let dialect = engine.dialect else { return [text] }
-        return splitSql(text: text, dialect: dialect).compactMap { span in
+        spans(in: text, engine: engine).compactMap { span in
             Range(NSRange(span), in: text).map { String(text[$0]) }
         }
     }
 
     /// Tras el último `;` sigue contando la sentencia anterior.
-    static func statement(in text: String, at location: Int, dialect: SqlDialect) -> String? {
-        let statements = splitSql(text: text, dialect: dialect)
+    static func statement(in text: String, at location: Int, engine: DatabaseEngine) -> String? {
+        let statements = spans(in: text, engine: engine)
         let current = statements.last { Int($0.start) <= location } ?? statements.first
         return current
             .flatMap { Range(NSRange($0), in: text) }
             .map { String(text[$0]) }
+    }
+
+    private static func spans(in text: String, engine: DatabaseEngine) -> [TextSpan] {
+        switch engine {
+        case .mysql, .postgres:
+            engine.dialect.map { splitSql(text: text, dialect: $0) } ?? []
+        case .mongodb:
+            splitMongo(text: text)
+        case .redis:
+            [TextSpan(start: 0, length: UInt32(text.utf16.count), kind: .statement)]
+        }
+    }
+
+    /// Un comando de MongoDB que no se entiende se rechaza antes de ejecutar los
+    /// anteriores, que no se pueden deshacer.
+    static func validate(_ statements: [String], engine: DatabaseEngine) throws {
+        guard engine == .mongodb else { return }
+        for statement in statements {
+            _ = try mongoRisk(text: statement)
+        }
     }
 }
 
@@ -65,6 +83,10 @@ struct RiskyQuery: Equatable {
     let warning: String
 
     init?(text: String, engine: DatabaseEngine, isInTransaction: Bool) {
+        if engine == .mongodb {
+            self.init(mongoCommand: text)
+            return
+        }
         guard let dialect = engine.dialect else { return nil }
         statements = [text]
         if isInTransaction && sqlCommitsImplicitly(text: text, dialect: dialect) {
@@ -75,6 +97,20 @@ struct RiskyQuery: Equatable {
         case .none, .changesRows: return nil
         case .missingWhere: warning = "No tiene WHERE: afectará a todas las filas de la tabla."
         case .irreversible: warning = "Borra datos o estructura y no se puede deshacer."
+        }
+    }
+
+    private init?(mongoCommand text: String) {
+        statements = [text]
+        switch try? mongoRisk(text: text) {
+        case .changesRows:
+            warning = "Cambiará o borrará todos los documentos que coincidan. No se puede deshacer."
+        case .missingWhere:
+            warning = "El filtro está vacío: afectará a todos los documentos de la colección. No se puede deshacer."
+        case .irreversible:
+            warning = "Guardará el resultado en otra colección y puede reemplazar lo que tenga."
+        case .none?, nil:
+            return nil
         }
     }
 

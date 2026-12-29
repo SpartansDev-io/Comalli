@@ -3,6 +3,8 @@ import AppKit
 enum CodeSyntax: Equatable {
     case sql(SqlDialect)
     case json
+    /// Un filtro o comandos de la consola.
+    case mongo
 }
 
 @MainActor
@@ -20,7 +22,7 @@ enum SyntaxHighlighter {
             range: NSRange(location: 0, length: storage.length)
         )
         for span in spans(of: storage.string, syntax: syntax) {
-            let color = syntax == .json ? JSONPalette.color(of: span.kind) : sqlColor(of: span.kind)
+            let color = color(of: span.kind, syntax: syntax)
             storage.addAttribute(.foregroundColor, value: color, range: NSRange(span))
         }
         storage.endEditing()
@@ -30,6 +32,14 @@ enum SyntaxHighlighter {
         switch syntax {
         case .sql(let dialect): highlightSql(text: text, dialect: dialect)
         case .json: highlightJson(text: text)
+        case .mongo: highlightMongo(text: text)
+        }
+    }
+
+    private static func color(of kind: SyntaxKind, syntax: CodeSyntax) -> NSColor {
+        switch syntax {
+        case .sql: sqlColor(of: kind)
+        case .json, .mongo: JSONPalette.color(of: kind)
         }
     }
 
@@ -66,6 +76,7 @@ enum JSONPalette {
         case .keyword: constant
         case .bracket(let level): brackets[Int(level) % brackets.count]
         case .unmatchedBracket: .systemRed
+        case .comment: .secondaryLabelColor
         default: .labelColor
         }
     }

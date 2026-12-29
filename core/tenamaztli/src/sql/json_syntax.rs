@@ -34,7 +34,7 @@ pub fn highlight_json(text: &str) -> Vec<TextSpan> {
     for (index, token) in tokens.iter().enumerate() {
         let is_key = tokens.get(index + 1).is_some_and(|next| next.text == ":");
         let kind = if token.opens() || token.closes() {
-            Some(bracket_kind(*token, &mut open_brackets))
+            Some(bracket_kind(token.text, &mut open_brackets))
         } else {
             value_kind(token.text, is_key)
         };
@@ -84,12 +84,12 @@ fn break_line(text: &mut String, depth: usize) {
     text.push_str(&INDENTATION.repeat(depth));
 }
 
-fn bracket_kind<'a>(token: Token<'a>, open_brackets: &mut Vec<&'a str>) -> SyntaxKind {
-    if token.opens() {
-        open_brackets.push(token.text);
+pub fn bracket_kind<'a>(bracket: &'a str, open_brackets: &mut Vec<&'a str>) -> SyntaxKind {
+    if matches!(bracket, "{" | "[") {
+        open_brackets.push(bracket);
         return bracket_at(open_brackets.len());
     }
-    let expected = if token.text == "}" { "{" } else { "[" };
+    let expected = if bracket == "}" { "{" } else { "[" };
     if open_brackets.last() != Some(&expected) {
         return SyntaxKind::UnmatchedBracket;
     }

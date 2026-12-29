@@ -7,12 +7,16 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
 - En MongoDB puedes pegar una URI `mongodb://` completa, con el botón o en **Host**, y se
   llenan los campos. Sin `authSource`, la base de la URI es la de autenticación, como en
   Mongoose.
-- Editor SQL para MySQL y PostgreSQL, filtros JSON para MongoDB y búsqueda de
+- Editor SQL para MySQL y PostgreSQL, filtros y comandos para MongoDB y búsqueda de
   keys con tipo y TTL para Redis. Resultados de 200 filas por página; en Redis puede variar.
+- En MongoDB se pueden pegar comandos de `mongosh`, uno o varios, con comentarios y
+  claves sin comillas: `find`, `findOne`, `aggregate`, `insertOne`, `insertMany`,
+  `updateOne`, `updateMany`, `deleteOne` y `deleteMany`. Al escribir, dice cuántos
+  documentos encontró y cuántos cambió.
 - Pestañas por conexión que se conservan al cerrar la app, con colores,
   autocompletado del esquema, historial y consultas favoritas.
 - Confirmación antes de un `UPDATE` o `DELETE` sin `WHERE`, un `DROP` o un
-  `TRUNCATE`.
+  `TRUNCATE`. En MongoDB, antes de `updateMany`, `deleteMany`, `$out` y `$merge`.
 - Cada `UPDATE` o `DELETE` corre en una transacción: ves cuántas filas cambió y
   decides si confirmar o deshacer. También puedes usar `BEGIN` y `COMMIT`.
 - Edición en la propia tabla, en los cuatro motores: doble clic, escribe e Intro.
@@ -50,6 +54,7 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
 | Atajo       | Qué hace                                                    |
 | ----------- | ----------------------------------------------------------- |
 | `⌘↩`        | Ejecuta la selección o la sentencia donde está el cursor    |
+| `⇧⌘↩`       | Ejecuta todas las sentencias en orden                       |
 | `⌘.`        | Cancela la consulta; en SQL, también en el servidor         |
 | `Esc`       | Muestra u oculta las sugerencias; `Tab` acepta la elegida   |
 | `⌘T` y `⌘W` | Abre y cierra pestañas                                      |
@@ -207,6 +212,10 @@ copias instaladas no aceptan una firma distinta.
 - Exportar vuelve a ejecutar la consulta: hasta 100,000 filas y 4 minutos. En
   MongoDB usa las columnas de la página visible.
 - Las celdas muestran hasta 2,000 caracteres.
+- Los comandos de MongoDB van sobre la base de la pestaña y solo admiten valores
+  literales y tipos como `ObjectId`, `ISODate` o `NumberLong`: ni variables, ni
+  funciones, ni otras opciones. No tienen transacción: lo que cambian no se puede
+  deshacer. El resultado de un `aggregate` no se edita.
 - MongoDB se conecta a un único host. No acepta URIs `mongodb+srv://` ni
   con varios servidores.
 - Mientras una transacción está abierta, bloquea las filas que cambió. Se deshace

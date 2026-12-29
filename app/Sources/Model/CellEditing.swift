@@ -3,6 +3,7 @@ import Foundation
 enum CellEditError: LocalizedError, Equatable {
     case readOnly
     case notATable
+    case notADocument
     case missingKey
     case binary
     case fixed(String)
@@ -18,6 +19,8 @@ enum CellEditError: LocalizedError, Equatable {
             "Esta conexión es de solo lectura."
         case .notATable:
             "Solo se pueden editar resultados cuyas columnas salen de una única tabla."
+        case .notADocument:
+            "El resultado de un aggregate no se puede editar: no son los documentos de la colección."
         case .missingKey:
             "Incluye en la consulta toda la clave primaria: sin ella no se puede identificar la fila."
         case .binary:
