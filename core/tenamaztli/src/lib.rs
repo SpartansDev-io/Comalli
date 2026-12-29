@@ -19,8 +19,8 @@ pub use error::ConnectionError;
 pub use manager::{ConnectionManager, ConnectionObserver};
 pub use query::{
     CellChange, CellFilter, ColumnSort, DeleteRequest, DocumentChange, DocumentFormat,
-    ExportSummary, FilterOperator, InsertRequest, QueryPage, QueryRequest, Refinement, RowChange,
-    RowDocument, RowRequest, TransactionMode,
+    ExportSummary, FilterOperator, InsertRequest, PurgeRequest, QueryPage, QueryRequest,
+    Refinement, RowChange, RowDocument, RowRequest, TransactionMode,
 };
 pub use schema::{ColumnInfo, ColumnReference, IndexInfo, TableInfo};
 pub use session::ServerInfo;

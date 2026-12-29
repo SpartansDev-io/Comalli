@@ -5,6 +5,12 @@ import Foundation
 actor FakeServer {
     private(set) var executed: [String] = []
     private(set) var isInTransaction = false
+    /// Sustituye a las bases con que se creó el servidor.
+    private(set) var targets: [String]?
+
+    func replaceTargets(_ targets: [String]) {
+        self.targets = targets
+    }
 
     /// Imita al núcleo: devuelve si la ejecución abrió una transacción.
     func run(_ request: QueryRequest, changesRows: Bool) throws -> Bool {
@@ -36,11 +42,20 @@ final class FakeManager: ConnectionManagerProtocol {
     static let info = ServerInfo(version: "9.7", latencyMs: 1.5)
     let failure: ConnectionError?
     let targets: [String]
+    let purgeFailure: ConnectionError?
+    let targetsFailure: ConnectionError?
     let server = FakeServer()
 
-    init(failure: ConnectionError? = nil, targets: [String] = ["mysql", "tienda"]) {
+    init(
+        failure: ConnectionError? = nil,
+        targets: [String] = ["mysql", "tienda"],
+        purgeFailure: ConnectionError? = nil,
+        targetsFailure: ConnectionError? = nil
+    ) {
         self.failure = failure
         self.targets = targets
+        self.purgeFailure = purgeFailure
+        self.targetsFailure = targetsFailure
     }
 
     func connect(id: String, config: ConnectionConfig) async throws -> ServerInfo {
@@ -57,7 +72,8 @@ final class FakeManager: ConnectionManagerProtocol {
 
     func listTargets(id: String) async throws -> [String] {
         _ = try respond()
-        return targets
+        if let targetsFailure { throw targetsFailure }
+        return await server.targets ?? targets
     }
 
     /// Simula una tabla de tres páginas cuya única celda dice qué se pidió. Las
@@ -123,6 +139,16 @@ final class FakeManager: ConnectionManagerProtocol {
 
     func delete(id: String, request: DeleteRequest) async throws {
         await server.record("DELETE \(request.rowIds.joined(separator: ","))")
+    }
+
+    func countKeys(id: String) async throws -> UInt64 {
+        42
+    }
+
+    func purge(id: String, request: PurgeRequest) async throws -> UInt64 {
+        if let purgeFailure { throw purgeFailure }
+        await server.record("PURGE \(request.pattern ?? "todo")")
+        return 42
     }
 
     func structure(id: String, table: TablePath) async throws -> TableStructure {

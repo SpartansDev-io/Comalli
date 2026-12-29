@@ -152,6 +152,9 @@ final class QueryTab: Identifiable {
         isFiltering = false
         await show(cursors: [nil])
         workspace.didExecute(query, target: target)
+        if errorMessage == nil {
+            await workspace.reloadDatabases(after: query)
+        }
     }
 
     func cancel() {
@@ -178,6 +181,12 @@ final class QueryTab: Identifiable {
         // Sin filas, lo último fue una escritura: recargar la repetiría.
         guard hasRows, !isBlockedByEdits() else { return }
         await reload()
+    }
+
+    /// Para cuando las páginas anteriores ya no existen.
+    func showFirstPage() async {
+        guard hasRows else { return }
+        await refine(refinement)
     }
 
     func refine(_ refinement: Refinement) async {

@@ -32,6 +32,11 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
 - Vistas, procedimientos, funciones, triggers y eventos, para ver, crear, editar y
   borrar su código.
 - Keys de Redis agrupadas por prefijo y filtro por tipo.
+- Vaciar la base de Redis de la conexión, o solo un grupo de keys, con clic derecho.
+  Antes muestra conexión, servidor, base y cuántas keys tiene; en producción hay que
+  escribir el nombre de la conexión. No está disponible en solo lectura.
+- Recargar bases, colecciones o grupos de keys sin que el árbol se cierre. Al crear o
+  borrar una base desde el editor, la lista se recarga sola.
 - Copiar filas como JSON, CSV, Markdown o `INSERT`; dar formato al SQL y ver el
   plan de ejecución.
 - Fila, documento o key completa editable, con validación de JSON. En MongoDB y
@@ -66,7 +71,7 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
 | `⌘N`, `⇧⌘N` | Crea una conexión o un proyecto                             |
 | `⌘F`        | Busca en el editor o, con la tabla enfocada, filtra         |
 | `⌘I`, `⌫`   | Agrega una fila o marca las elegidas para borrar            |
-| `⌘R`        | Recarga                                                     |
+| `⌘R`, `⇧⌘R` | Recarga las filas, o las bases y los grupos de keys         |
 | `⇧⌘F`, `⌘/` | Da formato o comenta                                        |
 | `⌘C`        | Copia las filas seleccionadas                               |
 

@@ -49,6 +49,10 @@ enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    var reloadLabel: String {
+        self == .redis ? "Recargar grupos" : "Recargar bases"
+    }
+
     var initialQuery: String {
         switch self {
         case .mysql: "SHOW TABLES"

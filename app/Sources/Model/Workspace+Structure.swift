@@ -5,6 +5,7 @@ enum WorkspaceSheet: Identifiable, Hashable {
     case table(TablePath)
     case object(DatabaseObject, database: String)
     case newObject(ObjectKind, database: String)
+    case purge(KeyPurge)
 
     var id: Self { self }
 }

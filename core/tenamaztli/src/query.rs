@@ -145,6 +145,14 @@ pub struct DocumentChange {
     pub edited: String,
 }
 
+/// Keys de Redis que se van a borrar juntas.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PurgeRequest {
+    pub id: String,
+    /// Sin patrón, vacía la base de la conexión.
+    pub pattern: Option<String>,
+}
+
 /// Fila de una página que se quiere ver completa, sin recortes.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct RowRequest {

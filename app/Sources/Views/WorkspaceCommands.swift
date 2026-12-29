@@ -32,6 +32,15 @@ struct WorkspaceCommands: Commands {
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             Button("Borrar filas elegidas") { withTab { try await $0.toggleDeletion(of: $0.selectedRows) } }
         }
+        CommandMenu("Servidor") {
+            Button(workspace?.profile.engine.reloadLabel ?? "Recargar bases") {
+                Task { await workspace?.reloadSchema() }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(workspace == nil)
+            Button("Vaciar base de Redis…") { workspace?.sheet = .purge(.database) }
+                .disabled(workspace?.allowsPurge != true)
+        }
         CommandMenu("Pestañas") {
             Button("Anterior") { workspace?.selectTab(offset: -1) }
                 .keyboardShortcut("[", modifiers: [.command, .shift])

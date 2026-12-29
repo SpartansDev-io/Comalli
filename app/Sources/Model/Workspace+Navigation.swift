@@ -98,8 +98,12 @@ extension Workspace {
         pinnedDatabases.formSymmetricDifference([database])
     }
 
-    func reloadSchema() async {
-        forgetSchema()
-        await loadTargets()
+    /// Crear o borrar una base cambia la lista del árbol.
+    func reloadDatabases(after query: String) async {
+        let words = query.uppercased().split(maxSplits: 2, whereSeparator: \.isWhitespace)
+        guard profile.engine.dialect != nil, words.count > 2,
+              ["CREATE", "DROP"].contains(words[0]), ["DATABASE", "SCHEMA"].contains(words[1])
+        else { return }
+        await reloadSchema()
     }
 }
