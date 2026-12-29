@@ -39,4 +39,29 @@ struct ResultGridTests {
         #expect(table.tableColumns.map(\.title) == ["c"])
         #expect(cell(row: 0, column: 0)?.stringValue == "1")
     }
+
+    @Test func aSmallerResultWithOtherColumnsReplacesAVisibleOne() {
+        table.dataSource = coordinator
+        table.delegate = coordinator
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
+        scrollView.documentView = table
+        let window = NSWindow(contentRect: scrollView.frame, styleMask: [], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = scrollView
+        let many = QueryPage(
+            columns: ["a"],
+            rows: Array(repeating: ["1"], count: 50),
+            nextCursor: nil,
+            affectedRows: nil
+        )
+        let few = QueryPage(columns: ["b", "c"], rows: [["2", "3"]], nextCursor: nil, affectedRows: nil)
+
+        coordinator.show(many, revision: 1, in: table)
+        window.layoutIfNeeded()
+        coordinator.show(few, revision: 2, in: table)
+        window.layoutIfNeeded()
+
+        #expect(table.numberOfRows == 1)
+        #expect(table.tableColumns.count == 2)
+    }
 }

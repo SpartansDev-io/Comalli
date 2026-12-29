@@ -48,11 +48,15 @@ struct ResultGrid: NSViewRepresentable {
         func show(_ page: QueryPage, revision: Int, in table: NSTableView) {
             guard revision != self.revision else { return }
             self.revision = revision
-            rows = page.rows
             if columns != page.columns {
+                // Al cambiar columnas la tabla pide celdas de las filas que conoce;
+                // con la página nueva a medias, esas filas podrían no existir.
+                rows = []
+                table.reloadData()
                 columns = page.columns
                 rebuildColumns(of: table)
             }
+            rows = page.rows
             table.reloadData()
             table.scrollRowToVisible(0)
         }
@@ -72,7 +76,9 @@ struct ResultGrid: NSViewRepresentable {
             viewFor tableColumn: NSTableColumn?,
             row: Int
         ) -> NSView? {
-            guard let tableColumn, let column = Int(tableColumn.identifier.rawValue) else { return nil }
+            guard let tableColumn, let column = Int(tableColumn.identifier.rawValue),
+                  rows.indices.contains(row), rows[row].indices.contains(column)
+            else { return nil }
             let recycled = tableView.makeView(withIdentifier: Self.cellIdentifier, owner: nil)
             let cell = recycled as? NSTextField ?? makeCell()
             let value = rows[row][column]
