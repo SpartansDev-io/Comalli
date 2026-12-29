@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use tenamaztli::{
-    CellEdit, CellValue, ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver,
-    Engine, QueryPage, QueryRequest, RowRequest, SqlDialect, TransactionMode, update_cell_sql,
+    CellValue, ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver, Engine,
+    QueryPage, QueryRequest, RowEdit, RowRequest, SqlDialect, TransactionMode, update_row_sql,
 };
 
 const ID: &str = "consulta";
@@ -461,10 +461,10 @@ async fn mysql_edits_a_cell_identified_by_its_primary_key() {
         value: text(value),
     };
     let tricky = r"C:\'ñ🌮";
-    let sql = update_cell_sql(&CellEdit {
+    let sql = update_row_sql(&RowEdit {
         dialect: SqlDialect::MySql,
         table,
-        change: cell("texto", tricky),
+        changes: vec![cell("texto", tricky)],
         key: vec![cell("id", "1")],
     });
     assert_eq!(session.run(&sql).await.unwrap().affected_rows, Some(1));
@@ -490,6 +490,7 @@ fn full_row(page: &QueryPage, index: u32, query: QueryRequest) -> RowRequest {
         index,
         columns: page.columns.clone(),
         cells: page.rows[index as usize].clone(),
+        row_id: String::new(),
     }
 }
 
@@ -519,7 +520,7 @@ async fn mysql_reads_a_full_row_and_exports_every_page() {
 
     let request = full_row(&page, 0, query.clone());
     let json = session.manager.full_row(ID.into(), request).await.unwrap();
-    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&json.text).unwrap();
     assert_eq!(json["id"], 201);
     assert_eq!(json["texto"].as_str().unwrap().chars().count(), 3000);
     assert_eq!(json["datos"]["a"][0], 1);
@@ -604,7 +605,7 @@ async fn mongo_filters_and_paginates_a_collection() {
     assert_eq!(first.rows[1][1..], [text("2"), text("true")]);
     assert_eq!((first.rows.len(), second.rows.len()), (200, 25));
     assert_eq!(second.next_cursor, None);
-    assert!(json.contains("\"folio\": 2"), "{json}");
+    assert!(json.text.contains("\"folio\": 2"), "{json:?}");
     assert_eq!(summary.rows, 225);
     assert_eq!(csv.lines().nth(2), Some("2,"));
     assert!(matches!(invalid, Err(ConnectionError::InvalidQuery { .. })));

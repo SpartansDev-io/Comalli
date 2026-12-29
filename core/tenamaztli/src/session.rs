@@ -9,7 +9,9 @@ use tokio::time::{Instant, sleep_until, timeout};
 
 use crate::driver::{CONNECT_TIMEOUT, DatabaseDriver, EXPORT_TIMEOUT, IDLE_TIMEOUT, QUERY_TIMEOUT};
 use crate::error::{ConnectionError, Result};
-use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest};
+use crate::query::{
+    DocumentChange, ExportSummary, QueryPage, QueryRequest, RowChange, RowDocument, RowRequest,
+};
 use crate::schema::TableInfo;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -108,10 +110,26 @@ impl SessionRegistry {
         .await
     }
 
-    pub async fn full_row(&self, id: &str, request: RowRequest) -> Result<String> {
+    pub async fn full_row(&self, id: &str, request: RowRequest) -> Result<RowDocument> {
         let query_id = request.query.id.clone();
         self.run(id, query_id, QUERY_TIMEOUT, |driver| async move {
             driver.full_row(request).await
+        })
+        .await
+    }
+
+    pub async fn save_cells(&self, id: &str, change: RowChange) -> Result<()> {
+        let change_id = change.id.clone();
+        self.run(id, change_id, QUERY_TIMEOUT, |driver| async move {
+            driver.save_cells(change).await
+        })
+        .await
+    }
+
+    pub async fn save_document(&self, id: &str, change: DocumentChange) -> Result<()> {
+        let change_id = change.id.clone();
+        self.run(id, change_id, QUERY_TIMEOUT, |driver| async move {
+            driver.save_document(change).await
         })
         .await
     }
@@ -285,8 +303,8 @@ mod tests {
             Ok(Vec::new())
         }
 
-        async fn full_row(&self, _request: RowRequest) -> Result<String> {
-            Ok(String::new())
+        async fn full_row(&self, _request: RowRequest) -> Result<RowDocument> {
+            Err(ConnectionError::NotConnected)
         }
 
         async fn export(

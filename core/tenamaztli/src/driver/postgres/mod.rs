@@ -12,10 +12,12 @@ use self::pool::{DatabasePool, KillSwitch, Session, session_reset, time_limit_sq
 use self::reader::{export_rows, read_page, read_row};
 use super::slot::Slot;
 use super::transaction::{TransactionSlot, TransactionTurn};
-use super::{DatabaseDriver, EXPORT_TIMEOUT, QUERY_TIMEOUT, parse_offset};
+use super::{DatabaseDriver, EXPORT_TIMEOUT, QUERY_TIMEOUT, json_document, parse_offset};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
-use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest, TransactionMode};
+use crate::query::{
+    ExportSummary, QueryPage, QueryRequest, RowDocument, RowRequest, TransactionMode,
+};
 use crate::route::Route;
 use crate::schema::{ColumnInfo, IndexInfo, TableInfo, TableName};
 use crate::sql::{SqlDialect, Statement, StatementKind};
@@ -279,7 +281,7 @@ impl DatabaseDriver for PostgresDriver {
         Ok(page)
     }
 
-    async fn full_row(&self, request: RowRequest) -> Result<String> {
+    async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {
         let statement = Statement::parse_read(&request.query.text, DIALECT)?;
         let offset = parse_offset(request.query.cursor.as_deref())? + request.index as usize;
         let lease = self
@@ -290,7 +292,7 @@ impl DatabaseDriver for PostgresDriver {
         let released = self.release(lease, Effect::of_read(&outcome)).await;
         let row = outcome?;
         released?;
-        Ok(row)
+        Ok(json_document(row))
     }
 
     async fn export(

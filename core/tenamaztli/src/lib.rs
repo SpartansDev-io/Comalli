@@ -14,12 +14,15 @@ mod sql;
 pub use config::{ConnectionConfig, Engine, SshTunnel};
 pub use error::ConnectionError;
 pub use manager::{ConnectionManager, ConnectionObserver};
-pub use query::{ExportSummary, QueryPage, QueryRequest, RowRequest, TransactionMode};
+pub use query::{
+    CellChange, DocumentChange, DocumentFormat, ExportSummary, QueryPage, QueryRequest, RowChange,
+    RowDocument, RowRequest, TransactionMode,
+};
 pub use schema::{ColumnInfo, IndexInfo, TableInfo};
 pub use session::ServerInfo;
 pub use sql::{
-    CellEdit, CellValue, EditableColumn, EditableTable, SqlDialect, StatementRisk, SyntaxKind,
-    TextSpan, update_cell_sql,
+    CellValue, EditableColumn, EditableTable, RowEdit, SqlDialect, StatementRisk, SyntaxKind,
+    TextSpan, update_row_sql,
 };
 
 uniffi::setup_scaffolding!();

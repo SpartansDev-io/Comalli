@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tenamaztli::{
-    CellEdit, CellValue, ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver,
-    Engine, QueryPage, QueryRequest, RowRequest, SqlDialect, TransactionMode, update_cell_sql,
+    CellValue, ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver, Engine,
+    QueryPage, QueryRequest, RowEdit, RowRequest, SqlDialect, TransactionMode, update_row_sql,
 };
 
 const ID: &str = "postgres";
@@ -360,10 +360,10 @@ async fn describes_schemas_and_edits_cells() {
         value: text(value),
     };
     let tricky = r"C:\'ñ🌮";
-    let sql = update_cell_sql(&CellEdit {
+    let sql = update_row_sql(&RowEdit {
         dialect: SqlDialect::Postgres,
         table,
-        change: cell("texto", tricky),
+        changes: vec![cell("texto", tricky)],
         key: vec![cell("id", "1")],
     });
     assert_eq!(server.run(&sql).await.unwrap().affected_rows, Some(1));
@@ -390,10 +390,11 @@ async fn reads_a_full_row_and_exports_every_page() {
         index: 1,
         columns: page.columns.clone(),
         cells: page.rows[1].clone(),
+        row_id: String::new(),
     };
 
     let json = server.0.full_row(ID.into(), row.clone()).await.unwrap();
-    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&json.text).unwrap();
     row.cells[0] = text("7");
     let stale = server.0.full_row(ID.into(), row).await;
     let path = std::env::temp_dir().join("comalli-postgres.csv");

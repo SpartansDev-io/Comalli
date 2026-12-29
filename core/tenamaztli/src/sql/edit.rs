@@ -20,6 +20,7 @@ pub struct EditableColumn {
     pub is_primary_key: bool,
     /// Se muestra en hexadecimal, así que no se puede editar como texto.
     pub is_binary: bool,
+    pub is_json: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -29,23 +30,21 @@ pub struct CellValue {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
-pub struct CellEdit {
+pub struct RowEdit {
     pub dialect: SqlDialect,
     pub table: EditableTable,
-    pub change: CellValue,
+    pub changes: Vec<CellValue>,
     /// Los valores de toda la clave primaria, que identifican la fila.
     pub key: Vec<CellValue>,
 }
 
 /// El SQL que se muestra antes de aplicar es el mismo que se ejecuta.
 #[uniffi::export]
-pub fn update_cell_sql(edit: &CellEdit) -> String {
+pub fn update_row_sql(edit: &RowEdit) -> String {
     let dialect = edit.dialect;
-    let key: Vec<String> = edit
-        .key
-        .iter()
-        .map(|cell| assignment(cell, dialect))
-        .collect();
+    let assignments = |cells: &[CellValue]| -> Vec<String> {
+        cells.iter().map(|cell| assignment(cell, dialect)).collect()
+    };
     let table = &edit.table;
     // Una conexión de PostgreSQL solo alcanza su propia base.
     let container = match dialect {
@@ -60,8 +59,8 @@ pub fn update_cell_sql(edit: &CellEdit) -> String {
     format!(
         "UPDATE {container}{} SET {} WHERE {}{limit}",
         identifier(&table.name, dialect),
-        assignment(&edit.change, dialect),
-        key.join(" AND "),
+        assignments(&edit.changes).join(", "),
+        assignments(&edit.key).join(" AND "),
     )
 }
 
@@ -111,7 +110,7 @@ mod tests {
     }
 
     fn sql(change: CellValue, key: Vec<CellValue>) -> String {
-        update_cell_sql(&CellEdit {
+        update_row_sql(&RowEdit {
             dialect: SqlDialect::MySql,
             table: EditableTable {
                 database: "tienda".into(),
@@ -119,7 +118,7 @@ mod tests {
                 name: "a`b".into(),
                 columns: vec![],
             },
-            change,
+            changes: vec![change],
             key,
         })
     }
@@ -141,7 +140,7 @@ mod tests {
 
     #[test]
     fn writes_names_and_texts_for_postgres() {
-        let edit = CellEdit {
+        let edit = RowEdit {
             dialect: SqlDialect::Postgres,
             table: EditableTable {
                 database: "tienda".into(),
@@ -149,12 +148,12 @@ mod tests {
                 name: "a\"b".into(),
                 columns: vec![],
             },
-            change: cell("nota", Some(r"d'\")),
+            changes: vec![cell("nota", Some(r"d'\")), cell("b", None)],
             key: vec![cell("id", Some("7"))],
         };
         assert_eq!(
-            update_cell_sql(&edit),
-            r#"UPDATE "ventas"."a""b" SET "nota" = E'd''\\' WHERE "id" = '7'"#
+            update_row_sql(&edit),
+            r#"UPDATE "ventas"."a""b" SET "nota" = E'd''\\', "b" = NULL WHERE "id" = '7'"#
         );
     }
 }

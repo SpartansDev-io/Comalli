@@ -16,12 +16,14 @@ use super::slot::Slot;
 use super::transaction::{TransactionSlot, TransactionTurn};
 use super::{
     CONNECT_TIMEOUT, DatabaseDriver, EXPORT_LIMIT, EXPORT_TIMEOUT, IDLE_TIMEOUT,
-    MAX_CONNECTIONS_PER_SERVER, PAGE_SIZE, QUERY_TIMEOUT, next_offset, parse_offset,
+    MAX_CONNECTIONS_PER_SERVER, PAGE_SIZE, QUERY_TIMEOUT, json_document, next_offset, parse_offset,
 };
 use crate::config::ConnectionConfig;
 use crate::csv::CsvFile;
 use crate::error::{ConnectionError, Result};
-use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest, TransactionMode};
+use crate::query::{
+    ExportSummary, QueryPage, QueryRequest, RowDocument, RowRequest, TransactionMode,
+};
 use crate::route::Route;
 use crate::schema::{ColumnInfo, IndexInfo, TableInfo, TableName};
 use crate::sql::{EditableColumn, EditableTable, SqlDialect, Statement, StatementKind, identifier};
@@ -335,7 +337,7 @@ impl DatabaseDriver for MySqlDriver {
         Ok(page)
     }
 
-    async fn full_row(&self, request: RowRequest) -> Result<String> {
+    async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {
         let statement = Statement::parse_read(&request.query.text, DIALECT)?;
         let offset = parse_offset(request.query.cursor.as_deref())? + request.index as usize;
         let mut lease = self
@@ -343,7 +345,7 @@ impl DatabaseDriver for MySqlDriver {
             .await?;
         let outcome = fetch_row(&mut lease.connection, &statement, offset, &request.cells).await;
         self.release(lease, statement.kind).await?;
-        outcome
+        outcome.map(json_document)
     }
 
     async fn export(
@@ -418,6 +420,7 @@ async fn read_page<P: Protocol>(
         affected_rows,
         started_transaction: false,
         editable: editable_table(&metadata),
+        row_ids: Vec::new(),
     })
 }
 
@@ -553,6 +556,7 @@ fn editable_table(columns: &[Column]) -> Option<EditableTable> {
                 name: column.org_name_str().into_owned(),
                 is_primary_key: column.flags().contains(ColumnFlags::PRI_KEY_FLAG),
                 is_binary: is_binary(column),
+                is_json: column.column_type() == ColumnType::MYSQL_TYPE_JSON,
             })
             .collect(),
     })

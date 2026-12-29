@@ -14,7 +14,10 @@ use async_trait::async_trait;
 
 use crate::config::{ConnectionConfig, Engine};
 use crate::error::{ConnectionError, Result};
-use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest};
+use crate::query::{
+    DocumentChange, DocumentFormat, ExportSummary, QueryPage, QueryRequest, RowChange, RowDocument,
+    RowRequest,
+};
 use crate::route::Route;
 use crate::schema::TableInfo;
 
@@ -42,8 +45,14 @@ pub trait DatabaseDriver: Send + Sync {
     async fn describe(&self, target: Option<String>) -> Result<Vec<TableInfo>>;
     /// Soltar el futuro cancela la consulta también en el servidor.
     async fn query(&self, request: QueryRequest) -> Result<QueryPage>;
-    /// La fila completa como JSON legible.
-    async fn full_row(&self, request: RowRequest) -> Result<String>;
+    async fn full_row(&self, request: RowRequest) -> Result<RowDocument>;
+    /// En SQL los cambios son sentencias, así que estas dos no se usan.
+    async fn save_cells(&self, _change: RowChange) -> Result<()> {
+        Err(unsupported())
+    }
+    async fn save_document(&self, _change: DocumentChange) -> Result<()> {
+        Err(unsupported())
+    }
     /// Escribe el resultado completo, hasta `EXPORT_LIMIT` filas.
     async fn export(
         &self,
@@ -85,6 +94,14 @@ fn parse_offset(cursor: Option<&str>) -> Result<usize> {
 fn unsupported() -> ConnectionError {
     ConnectionError::InvalidQuery {
         detail: "este motor no admite esa operación".into(),
+    }
+}
+
+fn json_document(text: String) -> RowDocument {
+    RowDocument {
+        text,
+        format: DocumentFormat::Json,
+        is_editable: true,
     }
 }
 

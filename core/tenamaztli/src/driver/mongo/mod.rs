@@ -1,3 +1,5 @@
+mod edit;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -7,18 +9,21 @@ use mongodb::error::{Error, ErrorKind};
 use mongodb::options::{
     ClientOptions, Credential, ServerAddress, ServerMonitoringMode, Tls, TlsOptions,
 };
-use mongodb::{Client, Cursor};
+use mongodb::{Client, Collection, Cursor};
 
+use self::edit::{cell_update, document_text, parse_id, replacement, row_id};
 use super::cell::text_cell;
 use super::slot::Slot;
 use super::{
     DatabaseDriver, EXPORT_LIMIT, EXPORT_TIMEOUT, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER,
-    PAGE_SIZE, QUERY_TIMEOUT, next_offset, parse_offset,
+    PAGE_SIZE, QUERY_TIMEOUT, json_document, next_offset, parse_offset,
 };
 use crate::config::ConnectionConfig;
 use crate::csv::CsvFile;
 use crate::error::{ConnectionError, Result};
-use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest};
+use crate::query::{
+    DocumentChange, ExportSummary, QueryPage, QueryRequest, RowChange, RowDocument, RowRequest,
+};
 use crate::route::Route;
 use crate::schema::{ColumnInfo, IndexInfo, TableInfo};
 
@@ -111,6 +116,23 @@ impl MongoDriver {
             .limit(limit as i64)
             .max_time(time)
             .await?)
+    }
+
+    /// La colección y el documento como está ahora, para cambiarlo.
+    async fn current(
+        &self,
+        target: Option<String>,
+        row_id: &str,
+    ) -> Result<(Collection<Document>, Document)> {
+        if self.config.read_only {
+            return Err(ConnectionError::ReadOnly);
+        }
+        let (database, collection) = split_target(target.as_deref())?;
+        let collection = self.client.get()?.database(database).collection(collection);
+        let document = collection
+            .find_one(doc! { "_id": parse_id(row_id)? })
+            .await?;
+        Ok((collection, document.ok_or(ConnectionError::RowChanged)?))
     }
 
     async fn indexes(&self, database: &str, collection: &str) -> Result<Vec<IndexInfo>> {
@@ -210,7 +232,7 @@ impl DatabaseDriver for MongoDriver {
         Ok(tabulate(documents, next_cursor))
     }
 
-    async fn full_row(&self, request: RowRequest) -> Result<String> {
+    async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {
         let offset = parse_offset(request.query.cursor.as_deref())? + request.index as usize;
         let mut cursor = self.find(&request.query, offset, 1, QUERY_TIMEOUT).await?;
         if !cursor.advance().await? {
@@ -224,8 +246,21 @@ impl DatabaseDriver for MongoDriver {
         if !cells.eq(request.cells) {
             return Err(ConnectionError::RowChanged);
         }
-        let json = Bson::Document(document).into_relaxed_extjson();
-        Ok(format!("{json:#}"))
+        Ok(json_document(document_text(document)))
+    }
+
+    async fn save_cells(&self, change: RowChange) -> Result<()> {
+        let (collection, current) = self.current(change.target, &change.row_id).await?;
+        let (filter, update) = cell_update(&current, &change.cells)?;
+        let outcome = collection.update_one(filter, update).await?;
+        require_match(outcome.matched_count)
+    }
+
+    async fn save_document(&self, change: DocumentChange) -> Result<()> {
+        let (collection, current) = self.current(change.target, &change.row_id).await?;
+        let (filter, document) = replacement(current, &change.original, &change.edited)?;
+        let outcome = collection.replace_one(filter, document).await?;
+        require_match(outcome.matched_count)
     }
 
     async fn export(
@@ -263,6 +298,15 @@ impl DatabaseDriver for MongoDriver {
     }
 }
 
+/// Nadie coincide si el documento cambió entre leerlo y escribirlo.
+fn require_match(matched: u64) -> Result<()> {
+    if matched == 0 {
+        Err(ConnectionError::RowChanged)
+    } else {
+        Ok(())
+    }
+}
+
 fn invalid_query(detail: impl ToString) -> ConnectionError {
     ConnectionError::InvalidQuery {
         detail: detail.to_string(),
@@ -295,6 +339,7 @@ fn tabulate(documents: Vec<Document>, next_cursor: Option<String>) -> QueryPage 
             columns.push(key.clone());
         }
     }
+    let row_ids = documents.iter().map(row_id).collect();
     let rows = documents
         .into_iter()
         .map(|mut document| {
@@ -308,6 +353,7 @@ fn tabulate(documents: Vec<Document>, next_cursor: Option<String>) -> QueryPage 
         columns,
         rows,
         next_cursor,
+        row_ids,
         ..Default::default()
     }
 }

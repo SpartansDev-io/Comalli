@@ -4,7 +4,9 @@ use std::sync::Arc;
 use crate::config::ConnectionConfig;
 use crate::driver::create_driver;
 use crate::error::Result;
-use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest};
+use crate::query::{
+    DocumentChange, ExportSummary, QueryPage, QueryRequest, RowChange, RowDocument, RowRequest,
+};
 use crate::route::Route;
 use crate::schema::TableInfo;
 use crate::session::{ServerInfo, SessionRegistry, disconnect, handshake};
@@ -60,8 +62,19 @@ impl ConnectionManager {
         self.registry.query(&id, request).await
     }
 
-    pub async fn full_row(&self, id: String, request: RowRequest) -> Result<String> {
+    pub async fn full_row(&self, id: String, request: RowRequest) -> Result<RowDocument> {
         self.registry.full_row(&id, request).await
+    }
+
+    /// Guarda varias celdas de una fila a la vez, en `MongoDB` y Redis. Falla con
+    /// `RowChanged` si alguien más las cambió.
+    pub async fn save_cells(&self, id: String, change: RowChange) -> Result<()> {
+        self.registry.save_cells(&id, change).await
+    }
+
+    /// Guarda un `RowDocument` editado, en `MongoDB` y Redis.
+    pub async fn save_document(&self, id: String, change: DocumentChange) -> Result<()> {
+        self.registry.save_document(&id, change).await
     }
 
     /// Exporta todo el resultado a un CSV, no solo la página visible. En

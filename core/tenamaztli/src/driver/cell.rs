@@ -52,7 +52,11 @@ fn hex_cell(bytes: &[u8]) -> String {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::from("0x"), |mut text, byte| {
+    format!("0x{}", hex_bytes(bytes))
+}
+
+pub fn hex_bytes(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut text, byte| {
         // Escribir en un `String` no puede fallar.
         let _ = write!(text, "{byte:02x}");
         text

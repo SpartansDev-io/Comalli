@@ -2,11 +2,12 @@
 //! sentencias sin un analizador completo.
 
 mod edit;
+mod json;
 mod lexer;
 mod statement;
 mod syntax;
 
-pub use edit::{CellEdit, CellValue, EditableColumn, EditableTable, identifier, update_cell_sql};
+pub use edit::{CellValue, EditableColumn, EditableTable, RowEdit, identifier, update_row_sql};
 pub use lexer::SqlDialect;
 pub use statement::{Statement, StatementKind};
 pub use syntax::{StatementRisk, SyntaxKind, TextSpan};

@@ -1,3 +1,6 @@
+mod document;
+mod edit;
+
 use std::path::PathBuf;
 
 use async_trait::async_trait;
@@ -7,12 +10,16 @@ use redis::{
     RedisConnectionInfo, RedisError, TlsCertificates,
 };
 
+use self::document::KeyDocument;
 use super::cell::bytes_cell;
 use super::slot::Slot;
 use super::{CONNECT_TIMEOUT, DatabaseDriver, PAGE_SIZE, unsupported};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
-use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest};
+use crate::query::{
+    DocumentChange, DocumentFormat, ExportSummary, QueryPage, QueryRequest, RowChange, RowDocument,
+    RowRequest,
+};
 use crate::route::Route;
 use crate::schema::TableInfo;
 
@@ -22,6 +29,21 @@ const FIRST_CURSOR: &str = "0";
 const MAX_SCANS_PER_PAGE: usize = 50;
 const PREVIEW_BYTES: usize = 200;
 const NO_EXPIRATION: i64 = -1;
+
+#[derive(Clone, Copy)]
+enum KeyColumn {
+    Name,
+    Kind,
+    Expiration,
+    Value,
+}
+
+const COLUMNS: [(&str, KeyColumn); 4] = [
+    ("Key", KeyColumn::Name),
+    ("Tipo", KeyColumn::Kind),
+    ("TTL", KeyColumn::Expiration),
+    ("Valor", KeyColumn::Value),
+];
 
 /// Usa un solo socket: el cliente multiplexa todos los comandos sobre él.
 pub struct RedisDriver {
@@ -89,19 +111,32 @@ impl RedisDriver {
         };
         Ok(Client::build_with_tls(connection_info, certificates)?)
     }
+
+    async fn open(&self) -> Result<MultiplexedConnection> {
+        let config = AsyncConnectionConfig::new()
+            .set_connection_timeout(Some(CONNECT_TIMEOUT))
+            .set_response_timeout(Some(CONNECT_TIMEOUT));
+        let client = self.client()?;
+        Ok(client
+            .get_multiplexed_async_connection_with_config(&config)
+            .await?)
+    }
+
+    /// Un segundo socket, solo mientras se guarda: la transacción de Redis
+    /// abarca todo lo que pase por su conexión.
+    async fn exclusive_connection(&self) -> Result<MultiplexedConnection> {
+        if self.config.read_only {
+            return Err(ConnectionError::ReadOnly);
+        }
+        self.connection.get()?;
+        self.open().await
+    }
 }
 
 #[async_trait]
 impl DatabaseDriver for RedisDriver {
     async fn connect(&self) -> Result<()> {
-        let config = AsyncConnectionConfig::new()
-            .set_connection_timeout(Some(CONNECT_TIMEOUT))
-            .set_response_timeout(Some(CONNECT_TIMEOUT));
-        let connection = self
-            .client()?
-            .get_multiplexed_async_connection_with_config(&config)
-            .await?;
-        self.connection.set(connection);
+        self.connection.set(self.open().await?);
         self.ping().await
     }
 
@@ -127,8 +162,26 @@ impl DatabaseDriver for RedisDriver {
         Ok(Vec::new())
     }
 
-    async fn full_row(&self, _request: RowRequest) -> Result<String> {
-        Err(unsupported())
+    async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {
+        let key = edit::parse_id(&request.row_id)?;
+        let document = KeyDocument::read(&mut self.connection.get()?, &key).await?;
+        Ok(RowDocument {
+            text: document.text(),
+            format: if document.is_json() {
+                DocumentFormat::Json
+            } else {
+                DocumentFormat::PlainText
+            },
+            is_editable: document.is_editable(),
+        })
+    }
+
+    async fn save_cells(&self, change: RowChange) -> Result<()> {
+        edit::save_cells(&mut self.exclusive_connection().await?, &change).await
+    }
+
+    async fn save_document(&self, change: DocumentChange) -> Result<()> {
+        edit::save_document(&mut self.exclusive_connection().await?, &change).await
     }
 
     async fn export(
@@ -150,11 +203,13 @@ impl DatabaseDriver for RedisDriver {
         let pattern = if pattern.is_empty() { "*" } else { pattern };
         let cursor = request.cursor.unwrap_or_else(|| FIRST_CURSOR.into());
         let (next_cursor, keys) = scan(&mut connection, pattern, cursor).await?;
+        let row_ids = keys.iter().map(edit::row_id).collect();
         let rows = describe(&mut connection, keys).await?;
         Ok(QueryPage {
-            columns: ["Key", "Tipo", "TTL", "Valor"].map(str::to_owned).to_vec(),
+            columns: COLUMNS.map(|(name, _)| name.to_owned()).to_vec(),
             rows,
             next_cursor,
+            row_ids,
             ..Default::default()
         })
     }
@@ -265,9 +320,24 @@ fn add_preview(pipeline: &mut redis::Pipeline, kind: &str, key: &Key) {
 fn preview_cell(value: redis::Value) -> Option<String> {
     match value {
         redis::Value::Int(count) => Some(format!("{count} elementos")),
-        redis::Value::BulkString(bytes) => Some(bytes_cell(bytes)),
+        redis::Value::BulkString(bytes) => Some(text_preview(bytes)),
         _ => None,
     }
+}
+
+/// Los puntos suspensivos avisan de que falta el resto. El corte puede caer a la
+/// mitad de un carácter.
+fn text_preview(mut bytes: Vec<u8>) -> String {
+    if bytes.len() <= PREVIEW_BYTES {
+        return bytes_cell(bytes);
+    }
+    bytes.truncate(PREVIEW_BYTES);
+    if let Err(error) = std::str::from_utf8(&bytes)
+        && error.error_len().is_none()
+    {
+        bytes.truncate(error.valid_up_to());
+    }
+    bytes_cell(bytes) + "…"
 }
 
 fn ttl_cell(milliseconds: i64) -> String {

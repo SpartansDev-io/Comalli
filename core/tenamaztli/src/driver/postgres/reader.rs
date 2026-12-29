@@ -65,6 +65,7 @@ pub async fn read_page(
         affected_rows: (statement.kind == StatementKind::Write).then_some(affected_rows),
         started_transaction: false,
         editable,
+        row_ids: Vec::new(),
     })
 }
 
@@ -203,6 +204,7 @@ async fn editable_table(client: &Client, columns: &[Column]) -> Result<Option<Ed
             name: attribute.try_get(4)?,
             is_primary_key: attribute.try_get(5)?,
             is_binary: *column.type_() == Type::BYTEA,
+            is_json: [Type::JSON, Type::JSONB].contains(column.type_()),
         });
     }
     Ok(Some(editable))

@@ -38,6 +38,51 @@ pub struct QueryPage {
     pub started_transaction: bool,
     /// Solo si todas las columnas salen de una misma tabla.
     pub editable: Option<EditableTable>,
+    /// En `MongoDB` y Redis, lo que identifica a cada fila para editarla.
+    pub row_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DocumentFormat {
+    Json,
+    PlainText,
+}
+
+/// Una fila completa, sin recortes.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RowDocument {
+    pub text: String,
+    pub format: DocumentFormat,
+    /// Falso si el texto no representa todo el contenido, como en una colección
+    /// enorme o con datos binarios.
+    pub is_editable: bool,
+}
+
+/// Celdas que cambian en una fila de `MongoDB` o Redis.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RowChange {
+    pub id: String,
+    pub target: Option<String>,
+    pub row_id: String,
+    pub cells: Vec<CellChange>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CellChange {
+    pub column: String,
+    /// Lo que mostraba la tabla. Si ya no coincide, alguien más la cambió.
+    pub previous: Option<String>,
+    pub value: Option<String>,
+}
+
+/// Un `RowDocument` de `MongoDB` o Redis después de editarlo.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DocumentChange {
+    pub id: String,
+    pub target: Option<String>,
+    pub row_id: String,
+    pub original: String,
+    pub edited: String,
 }
 
 /// Fila de una página que se quiere ver completa, sin recortes.
@@ -51,6 +96,8 @@ pub struct RowRequest {
     /// Lo que muestra la tabla. Si al volver a leerla no coincide, los datos
     /// cambiaron y se trata de otra fila.
     pub cells: Vec<Option<String>>,
+    /// El de `QueryPage::row_ids`; vacío en SQL.
+    pub row_id: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
