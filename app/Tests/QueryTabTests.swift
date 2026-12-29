@@ -117,9 +117,13 @@ struct QueryTabTests {
             keyColumns: ["id"]
         )
 
+        await tab.run()
+        let position = tab.position
+        let previous = await manager.server.executed.count
         try await tab.apply("eva", to: cell)
+        #expect(tab.position == position)
         let sql = "UPDATE `tienda`.`pedidos` SET `cliente` = 'eva' WHERE `id` = '7' LIMIT 1"
-        #expect(await manager.server.executed.prefix(3) == ["START TRANSACTION", sql, "COMMIT"])
+        #expect(await manager.server.executed.dropFirst(previous).prefix(3) == ["START TRANSACTION", sql, "COMMIT"])
 
         await #expect(throws: CellEditError.rowNotUpdated) {
             try await tab.apply("nadie", to: cell)

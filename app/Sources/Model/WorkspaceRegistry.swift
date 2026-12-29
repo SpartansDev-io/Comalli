@@ -40,6 +40,13 @@ final class WorkspaceRegistry {
         try await save()
     }
 
+    func hasOpenTransactions() async -> Bool {
+        for workspace in open.values {
+            await workspace.refreshTransaction()
+        }
+        return open.values.contains(where: \.isInTransaction)
+    }
+
     func save() async throws {
         guard var updated = saved else { return }
         for (id, workspace) in open {

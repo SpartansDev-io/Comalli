@@ -81,6 +81,10 @@ extension ConnectionLibrary {
         }
     }
 
+    func hasOpenTransactions() async -> Bool {
+        await workspaces.hasOpenTransactions()
+    }
+
     func saveWorkspaces() async {
         await reportingErrors { try await workspaces.save() }
     }

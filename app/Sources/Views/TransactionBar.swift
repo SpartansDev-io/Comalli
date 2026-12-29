@@ -6,10 +6,11 @@ struct TransactionBar: View {
 
     var body: some View {
         HStack {
-            Label("Transacción abierta en esta conexión", systemImage: "arrow.triangle.2.circlepath")
+            Label("Transacción abierta", systemImage: "arrow.triangle.2.circlepath")
                 .bold()
-            Text("Se deshace sola tras \(timeout / 60) min sin actividad.")
+            Text("Se deshace tras \(timeout / 60) min sin actividad")
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
             Spacer()
             Button("Deshacer") { end(commit: false) }
             Button("Confirmar") { end(commit: true) }

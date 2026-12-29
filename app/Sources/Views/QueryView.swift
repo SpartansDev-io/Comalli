@@ -133,7 +133,7 @@ private struct PageBar: View {
 
     var body: some View {
         HStack {
-            if let page = tab.page {
+            if let page = tab.page, page.affectedRows == nil {
                 Text("Página \(tab.pageNumber), \(rowCount(page)), \(formattedElapsed)")
                     .foregroundStyle(.secondary)
                     .monospacedDigit()

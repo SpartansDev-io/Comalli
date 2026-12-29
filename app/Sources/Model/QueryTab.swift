@@ -103,7 +103,7 @@ final class QueryTab: Identifiable {
             try await workspace.endTransaction(commit: true)
         }
         workspace.didExecute(sql, target: target)
-        await show(cursors: cursors)
+        await show(cursors: cursors, isReload: true)
     }
 
     func cancel() {
@@ -135,7 +135,7 @@ final class QueryTab: Identifiable {
         }
     }
 
-    private func show(cursors requested: [String?]) async {
+    private func show(cursors requested: [String?], isReload: Bool = false) async {
         guard let workspace, !isRunning else { return }
         isRunning = true
         defer { isRunning = false }
@@ -148,7 +148,7 @@ final class QueryTab: Identifiable {
         let start = ContinuousClock.now
         do {
             page = try await workspace.query(executed)
-            if requested != cursors || requested == [nil] {
+            if !isReload {
                 position += 1
             }
             cursors = requested

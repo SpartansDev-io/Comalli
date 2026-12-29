@@ -17,6 +17,11 @@ extension ConnectionError: LocalizedError {
             "La conexión ya no está activa."
         case .Authentication(let detail):
             "El servidor rechazó las credenciales. \(detail)"
+        case .Unreachable(let detail) where detail.contains("invalid peer certificate"):
+            """
+            El certificado TLS del servidor no es de confianza o no corresponde a su dirección. \
+            Si usa una autoridad propia, elige su archivo PEM en la conexión. (\(detail))
+            """
         case .Unreachable(let detail):
             "No se pudo llegar al servidor. \(detail)"
         case .InvalidConfig(let detail):

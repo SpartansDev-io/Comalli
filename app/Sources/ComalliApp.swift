@@ -25,8 +25,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             await library.saveWorkspaces()
             await library.saveHistory()
-            sender.reply(toApplicationShouldTerminate: true)
+            let isBlocked = await library.hasOpenTransactions()
+            sender.reply(toApplicationShouldTerminate: !isBlocked || confirmsLosingChanges())
         }
         return .terminateLater
+    }
+
+    private func confirmsLosingChanges() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Hay una transacción sin confirmar"
+        alert.informativeText = "Si sales ahora, el servidor deshará sus cambios."
+        alert.addButton(withTitle: "Cancelar")
+        alert.addButton(withTitle: "Salir y deshacer")
+        return alert.runModal() == .alertSecondButtonReturn
     }
 }
