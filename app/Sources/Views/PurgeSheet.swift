@@ -52,8 +52,8 @@ struct PurgeSheet: View {
     }
 
     private var details: some View {
-        VStack(spacing: 4) {
-            LabeledContent("Conexión") {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+            detail("Conexión") {
                 HStack {
                     Text(profile.name)
                     if profile.isProduction {
@@ -61,9 +61,18 @@ struct PurgeSheet: View {
                     }
                 }
             }
-            LabeledContent("Servidor", value: "\(profile.host):\(String(profile.port))")
-            LabeledContent("Base", value: workspace.redisDatabase)
-            LabeledContent("Keys en la base", value: keyCount.map { $0.formatted() } ?? "…")
+            detail("Servidor") { Text("\(profile.host):\(String(profile.port))") }
+            detail("Base") { Text(workspace.redisDatabase) }
+            if purge == .database {
+                detail("Keys") { Text(keyCount.map { $0.formatted() } ?? "…") }
+            }
+        }
+    }
+
+    private func detail(_ title: String, @ViewBuilder value: () -> some View) -> some View {
+        GridRow {
+            Text(title).foregroundStyle(.secondary)
+            value()
         }
     }
 
@@ -86,12 +95,14 @@ struct PurgeSheet: View {
         }
     }
 
-    /// Sin el número de keys no se sabe qué se perdería.
+    /// Al vaciar la base, sin el número de keys no se sabe qué se perdería.
     private var isConfirmed: Bool {
-        keyCount != nil && (!profile.isProduction || typedName.trimmed == profile.name.trimmed)
+        (purge != .database || keyCount != nil) && (!profile.isProduction || typedName.trimmed == profile.name.trimmed)
     }
 
+    /// Solo para la base completa: contar un grupo obligaría a recorrerla entera.
     private func count() async {
+        guard purge == .database else { return }
         do {
             keyCount = try await workspace.countKeys()
         } catch {
