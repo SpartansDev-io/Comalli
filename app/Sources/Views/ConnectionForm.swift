@@ -7,6 +7,7 @@ struct ConnectionForm: View {
     @State private var password = ""
     @State private var isPasswordLoaded = false
     @State private var errorMessage: String?
+    @State private var uriErrorMessage: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -65,6 +66,9 @@ struct ConnectionForm: View {
                 }
             }
             TextField("Host", text: $profile.host)
+            if let uriErrorMessage {
+                Text(uriErrorMessage).foregroundStyle(.red)
+            }
             TextField("Puerto", value: $profile.port, format: .number.grouping(.never))
             TextField("Usuario", text: $profile.username)
             SecureField("Contraseña", text: $password)
@@ -114,9 +118,9 @@ struct ConnectionForm: View {
                 password = uriPassword
                 isPasswordLoaded = true
             }
-            errorMessage = nil
+            uriErrorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            uriErrorMessage = error.localizedDescription
         }
     }
 
