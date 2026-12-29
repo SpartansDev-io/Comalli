@@ -182,7 +182,7 @@ Actualiza `MARKETING_VERSION` en `app/project.yml` y `version` en `core/Cargo.to
 haz commit y crea el tag:
 
 ```sh
-git tag v0.0.3 && git push origin v0.0.3
+git tag v0.0.4 && git push origin v0.0.4
 ```
 
 GitHub Actions compila y firma la app, prueba el instalador, publica `Comalli.zip` en

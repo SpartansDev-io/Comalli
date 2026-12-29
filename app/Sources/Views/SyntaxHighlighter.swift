@@ -39,7 +39,7 @@ enum SyntaxHighlighter {
         case .text: .systemRed
         case .number: .systemBlue
         case .comment: .secondaryLabelColor
-        case .identifier: .systemTeal
+        case .identifier: JSONPalette.color(of: .key)
         default: .labelColor
         }
     }

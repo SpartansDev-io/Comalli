@@ -36,8 +36,10 @@ struct RowViewer: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding([.horizontal, .top])
             } else if isBrokenJSON {
-                Label("Ya no es un JSON válido. Se guardará tal como está escrito.", systemImage: "info.circle")
-                    .foregroundStyle(.orange)
+                NoticeLabel(
+                    message: "Ya no es un JSON válido. Se guardará tal como está escrito.",
+                    kind: .information
+                )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding([.horizontal, .top])
             } else if let obstacle = document.obstacle {
