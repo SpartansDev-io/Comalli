@@ -17,6 +17,8 @@ final class ConnectionLibrary {
     }
 
     private(set) var profiles: [ConnectionProfile] = []
+    /// Creados a mano; los demás salen de las conexiones.
+    private(set) var createdProjects: [String] = []
     private(set) var isLoaded = false
     var errorMessage: String?
 
@@ -26,12 +28,14 @@ final class ConnectionLibrary {
     private let manager: any ConnectionManagerProtocol
     private let idleClosures: AsyncStream<String>
     private let profileStore: any ValueStore<[ConnectionProfile]>
+    private let projectStore: any ValueStore<[String]>
     private let credentialStore: any CredentialStore
 
     init(
         manager: any ConnectionManagerProtocol,
         idleClosures: AsyncStream<String>,
         profileStore: any ValueStore<[ConnectionProfile]>,
+        projectStore: any ValueStore<[String]>,
         credentialStore: any CredentialStore,
         workspaces: WorkspaceRegistry,
         history: QueryHistory
@@ -39,6 +43,7 @@ final class ConnectionLibrary {
         self.manager = manager
         self.idleClosures = idleClosures
         self.profileStore = profileStore
+        self.projectStore = projectStore
         self.credentialStore = credentialStore
         self.workspaces = workspaces
         self.history = history
@@ -49,7 +54,11 @@ final class ConnectionLibrary {
         let visible = term.isEmpty ? profiles : profiles.filter { profile in
             profile.matches(term) || !databases(of: profile, matching: term).isEmpty
         }
-        return Dictionary(grouping: visible) { $0.project.trimmed }
+        var members = Dictionary(grouping: visible) { $0.project.trimmed }
+        for project in projects where project.localizedCaseInsensitiveContains(term) || term.isEmpty {
+            members[project] = members[project] ?? []
+        }
+        return members
             .map { project, members in
                 ProjectGroup(name: project, profiles: members.sorted { $0.name < $1.name })
             }
@@ -83,6 +92,7 @@ extension ConnectionLibrary {
         await reportingErrors { try await workspaces.load() }
         await reportingErrors { try await history.load() }
         await reportingErrors {
+            createdProjects = try await projectStore.load() ?? []
             profiles = try await profileStore.load() ?? []
             isLoaded = true
         }
@@ -91,6 +101,8 @@ extension ConnectionLibrary {
     func hasOpenTransactions() async -> Bool {
         await workspaces.hasOpenTransactions()
     }
+
+    var hasPendingEdits: Bool { workspaces.hasPendingEdits }
 
     func saveWorkspaces() async {
         await reportingErrors { try await workspaces.save() }
@@ -140,14 +152,20 @@ extension ConnectionLibrary {
         }
     }
 
-    private func replaceProfiles(with updated: [ConnectionProfile]) async throws {
+    func replaceProfiles(with updated: [ConnectionProfile]) async throws {
         // Guardar sin haber leído el archivo borraría lo que contiene.
         guard isLoaded else { throw ValueStoreError.notLoaded }
         try await profileStore.save(updated)
         profiles = updated
     }
 
-    private func reportingErrors(_ operation: () async throws -> Void) async {
+    func replaceProjects(with updated: [String]) async throws {
+        guard isLoaded else { throw ValueStoreError.notLoaded }
+        try await projectStore.save(updated)
+        createdProjects = updated
+    }
+
+    func reportingErrors(_ operation: () async throws -> Void) async {
         do {
             try await operation()
         } catch {
@@ -198,9 +216,21 @@ extension ConnectionLibrary {
         }
     }
 
-    func fullRow(_ request: RowRequest, on profile: ConnectionProfile) async throws -> String {
+    func fullRow(_ request: RowRequest, on profile: ConnectionProfile) async throws -> RowDocument {
         try await withConnection(to: profile) {
             try await manager.fullRow(id: profile.id.uuidString, request: request)
+        }
+    }
+
+    func save(_ change: RowChange, on profile: ConnectionProfile) async throws {
+        try await withConnection(to: profile) {
+            try await manager.saveCells(id: profile.id.uuidString, change: change)
+        }
+    }
+
+    func save(_ change: DocumentChange, on profile: ConnectionProfile) async throws {
+        try await withConnection(to: profile) {
+            try await manager.saveDocument(id: profile.id.uuidString, change: change)
         }
     }
 

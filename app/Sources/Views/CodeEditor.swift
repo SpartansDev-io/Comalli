@@ -31,6 +31,8 @@ struct CodeEditor: NSViewRepresentable {
         textView.textContainer?.widthTracksTextView = true
         textView.isRichText = false
         textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
         textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         textView.textColor = .labelColor
         textView.textContainerInset = NSSize(width: 4, height: 8)
@@ -146,10 +148,22 @@ struct CodeEditor: NSViewRepresentable {
                 accept(in: textView)
             case #selector(NSResponder.insertNewline) where isVisible && suggestions.wasNavigated:
                 accept(in: textView)
+            case #selector(NSResponder.insertNewline):
+                insertIndentedNewline(in: textView)
             default:
                 return false
             }
             return true
+        }
+
+        /// La línea nueva empieza donde empezaba la anterior.
+        private func insertIndentedNewline(in textView: NSTextView) {
+            let text = textView.string as NSString
+            let cursor = textView.selectedRange().location
+            let start = text.lineRange(for: NSRange(location: cursor, length: 0)).location
+            let line = text.substring(with: NSRange(location: start, length: cursor - start))
+            let indentation = line.prefix { $0 == " " || $0 == "\t" }
+            textView.insertText("\n" + indentation, replacementRange: textView.selectedRange())
         }
 
         private func suggest(in textView: NSTextView, isManual: Bool) {

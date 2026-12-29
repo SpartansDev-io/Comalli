@@ -56,6 +56,8 @@ final class WorkspaceRegistry {
         return open.values.contains(where: \.isInTransaction)
     }
 
+    var hasPendingEdits: Bool { open.values.contains(where: \.hasPendingEdits) }
+
     func save() async throws {
         guard var updated = saved else { return }
         for (id, workspace) in open {

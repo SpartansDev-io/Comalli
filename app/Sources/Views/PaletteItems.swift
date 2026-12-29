@@ -7,6 +7,7 @@ struct PaletteItems {
     let selectedID: UUID?
     let select: (UUID) -> Void
     let createConnection: @MainActor @Sendable () -> Void
+    let createProject: @MainActor @Sendable () -> Void
 
     func all() -> [PaletteItem] {
         let profile = library.profile(id: selectedID)
@@ -27,6 +28,13 @@ struct PaletteItems {
             symbol: "plus",
             action: createConnection
         )
+        let project = PaletteItem(
+            id: "nuevo-proyecto",
+            title: "Nuevo proyecto",
+            detail: "⇧⌘N",
+            symbol: "folder.badge.plus",
+            action: createProject
+        )
         let transfer = [
             PaletteItem(id: "importar", title: "Importar conexiones…", detail: "", symbol: "square.and.arrow.down") {
                 ConnectionTransfer.importConnections(into: library)
@@ -35,7 +43,7 @@ struct PaletteItems {
                 ConnectionTransfer.exportConnections(of: library)
             }
         ]
-        return [new] + transfer + library.profiles.map { profile in
+        return [new, project] + transfer + library.profiles.map { profile in
             PaletteItem(
                 id: "conexion-\(profile.id)",
                 title: profile.name,

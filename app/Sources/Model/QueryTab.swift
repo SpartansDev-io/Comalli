@@ -35,7 +35,9 @@ final class QueryTab: Identifiable {
     @ObservationIgnored var selection = NSRange(location: 0, length: 0)
     @ObservationIgnored private var executed = QueryRequest(text: "", target: nil)
     private var cursors: [String?] = [nil]
-    private weak var workspace: Workspace?
+    /// Pertenecen a la página visible: no se puede cambiar de página con ellas.
+    var pending = PendingEdits()
+    private(set) weak var workspace: Workspace?
 
     init(_ saved: SavedTab, workspace: Workspace) {
         id = saved.id
@@ -68,7 +70,7 @@ final class QueryTab: Identifiable {
     /// Ejecuta la selección o, sin ella, la sentencia donde está el cursor. Si es
     /// peligrosa, antes pide confirmación.
     func run() async {
-        guard let workspace, !isRunning else { return }
+        guard let workspace, !isRunning, !isBlockedByEdits() else { return }
         let query = SQLText.executableText(
             in: text,
             selection: selection,
@@ -87,7 +89,7 @@ final class QueryTab: Identifiable {
     }
 
     func execute(_ query: String) async {
-        guard let workspace else { return }
+        guard let workspace, !isBlockedByEdits() else { return }
         do {
             try await workspace.loadTargetsIfNeeded(for: self)
         } catch {
@@ -103,32 +105,43 @@ final class QueryTab: Identifiable {
         workspace.didExecute(query, target: target)
     }
 
-    /// Aplica el cambio de inmediato, salvo que ya hubiera una transacción abierta.
-    func apply(_ newValue: String?, to cell: EditableCell) async throws {
-        guard let workspace, !isRunning else { return }
-        let sql = cell.sql(settingTo: newValue)
-        let edit = QueryRequest(text: sql, target: target, transaction: .ensure)
-        let result = try await workspace.query(edit)
-        guard result.affectedRows == 1 else { throw CellEditError.rowNotUpdated }
-        if result.startedTransaction {
-            try await workspace.endTransaction(commit: true)
-        }
-        workspace.didExecute(sql, target: target)
-        await show(cursors: cursors, isReload: true)
-    }
-
     func cancel() {
         workspace?.cancelQuery(id: executed.id)
     }
 
     func showNextPage() async {
-        guard let next = page?.nextCursor else { return }
+        guard !isBlockedByEdits(), let next = page?.nextCursor else { return }
         await show(cursors: cursors + [next])
     }
 
     func showPreviousPage() async {
-        guard hasPreviousPage else { return }
+        guard !isBlockedByEdits(), hasPreviousPage else { return }
         await show(cursors: cursors.dropLast())
+    }
+
+    /// Muestra las mismas filas como están ahora en el servidor.
+    func reload() async {
+        await show(cursors: cursors, isReload: true)
+    }
+
+    func discardPending() {
+        pending = PendingEdits()
+        notice = nil
+    }
+
+    func whileRunning(_ operation: () async throws -> Void) async throws {
+        guard !isRunning else { return }
+        isRunning = true
+        notice = nil
+        defer { isRunning = false }
+        try await operation()
+    }
+
+    /// Mostrar otras filas perdería lo que falta guardar.
+    func isBlockedByEdits() -> Bool {
+        guard !pending.isEmpty else { return false }
+        notice = CellEditError.pendingChanges.localizedDescription
+        return true
     }
 
     private func show(cursors requested: [String?], isReload: Bool = false) async {
@@ -140,6 +153,7 @@ final class QueryTab: Identifiable {
         let start = ContinuousClock.now
         do {
             page = try await workspace.query(executed)
+            pending = PendingEdits()
             if !isReload {
                 position += 1
             }
@@ -154,6 +168,7 @@ final class QueryTab: Identifiable {
 
     private func fail(with error: any Error) {
         page = nil
+        pending = PendingEdits()
         cursors = [nil]
         errorMessage = error.localizedDescription
     }
@@ -162,20 +177,22 @@ final class QueryTab: Identifiable {
 // MARK: - Filas
 
 extension QueryTab {
+    var hasRows: Bool { page != nil && page?.affectedRows == nil }
+
     /// Redis no guarda un resultado que se pueda volver a leer por posición.
     var canReadAgain: Bool {
-        workspace?.profile.engine != .redis && page != nil && page?.affectedRows == nil
+        workspace?.profile.engine != .redis && hasRows
     }
 
-    func rowJSON(at index: Int) async throws -> String {
-        guard let workspace, let page else { throw ConnectionError.NotConnected }
-        return try await workspace.fullRow(
-            RowRequest(
-                query: request(cursor: executed.cursor),
-                index: UInt32(index),
-                columns: page.columns,
-                cells: page.rows[index]
-            )
+    var executedTarget: String? { executed.target }
+
+    func rowRequest(at index: Int, of page: QueryPage) -> RowRequest {
+        RowRequest(
+            query: request(cursor: executed.cursor),
+            index: UInt32(index),
+            columns: page.columns,
+            cells: page.rows[index],
+            rowId: page.rowIds.indices.contains(index) ? page.rowIds[index] : ""
         )
     }
 

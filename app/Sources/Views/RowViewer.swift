@@ -1,30 +1,110 @@
 import AppKit
 import SwiftUI
 
-struct RowJSON: Identifiable {
-    let id = UUID()
-    let text: String
-}
-
+/// La fila, el documento o la key completa. Valida mientras se escribe y no se
+/// cierra si falla al guardar.
 struct RowViewer: View {
     @Environment(\.dismiss) private var dismiss
-    let row: RowJSON
+    let document: OpenDocument
+    let save: (String) async throws -> Void
+    @State private var text: String
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    @State private var asksToDiscard = false
+
+    init(document: OpenDocument, save: @escaping (String) async throws -> Void) {
+        self.document = document
+        self.save = save
+        _text = State(initialValue: document.content.text)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            CodeEditor(text: .constant(row.text), isEditable: false, syntax: .mySql)
+            CodeEditor(
+                text: $text,
+                isEditable: isEditable && !isSaving,
+                syntax: document.isJSON ? .mySql : nil
+            )
             Divider()
-            HStack {
-                Button("Copiar") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(row.text, forType: .string)
-                }
-                Spacer()
-                Button("Cerrar") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+            if let message = errorMessage ?? problem {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .top])
+            } else if let obstacle = document.obstacle {
+                Label(obstacle, systemImage: "lock")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .top])
             }
-            .padding()
+            actions
         }
-        .frame(width: 620, height: 520)
+        .frame(minWidth: 640, minHeight: 540)
+        .onChange(of: text) { errorMessage = nil }
+        .interactiveDismissDisabled(isChanged)
+        .confirmationDialog("¿Descartar los cambios?", isPresented: $asksToDiscard) {
+            Button("Descartar", role: .destructive) { dismiss() }
+        }
+    }
+
+    private var actions: some View {
+        HStack {
+            Button("Copiar") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+            if isEditable {
+                if document.isJSON {
+                    FormatButton(text: $text)
+                }
+                Button("Revertir") { text = document.content.text }
+                    .disabled(!isChanged)
+            }
+            Spacer()
+            Button(isChanged ? "Cancelar" : "Cerrar") {
+                if isChanged {
+                    asksToDiscard = true
+                } else {
+                    dismiss()
+                }
+            }
+            .keyboardShortcut(.cancelAction)
+            if isEditable {
+                Button("Guardar") {
+                    Task { await submit() }
+                }
+                .keyboardShortcut("s")
+                .disabled(!isChanged || problem != nil || isSaving)
+                .help("Guardar (⌘S)")
+            }
+        }
+        .padding()
+    }
+
+    private var isEditable: Bool { document.obstacle == nil }
+    private var isChanged: Bool { text != document.content.text }
+
+    private var problem: String? {
+        guard document.isJSON, isChanged else { return nil }
+        do {
+            try validateJson(text: text)
+            return nil
+        } catch ConnectionError.InvalidQuery(let detail) {
+            return detail
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func submit() async {
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await save(text)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }

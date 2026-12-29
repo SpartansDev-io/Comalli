@@ -31,7 +31,7 @@ final class Workspace {
     /// Cambia con cada consulta: la inactividad deshace la transacción.
     private(set) var activity = 0
     var errorMessage: String?
-    private weak var library: ConnectionLibrary?
+    private(set) weak var library: ConnectionLibrary?
 
     init(profile: ConnectionProfile, saved: SavedWorkspace?, library: ConnectionLibrary) {
         self.profile = profile
@@ -148,6 +148,7 @@ final class Workspace {
 
     func close(_ tab: QueryTab) {
         guard tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        guard !tab.isBlockedByEdits() else { return selectedTabID = tab.id }
         tab.cancel()
         tabs.remove(at: index)
         guard panes.contains(tab.id) else { return }
@@ -158,6 +159,8 @@ final class Workspace {
             panes = [tabs[min(index, tabs.count - 1)].id]
         }
     }
+
+    var hasPendingEdits: Bool { tabs.contains { !$0.pending.isEmpty } }
 
     func update(_ profile: ConnectionProfile) {
         self.profile = profile
@@ -256,7 +259,7 @@ extension Workspace {
         activity += 1
     }
 
-    func fullRow(_ request: RowRequest) async throws -> String {
+    func fullRow(_ request: RowRequest) async throws -> RowDocument {
         guard let library else { throw ConnectionError.NotConnected }
         return try await library.fullRow(request, on: profile)
     }

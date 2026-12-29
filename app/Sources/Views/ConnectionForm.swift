@@ -42,7 +42,7 @@ struct ConnectionForm: View {
     private var identitySection: some View {
         Section {
             TextField("Nombre", text: $profile.name)
-            TextField("Proyecto", text: $profile.project, prompt: Text("Sin proyecto"))
+            ProjectPicker(project: $profile.project)
             Picker("Motor", selection: $profile.engine) {
                 ForEach(DatabaseEngine.allCases) { Text($0.displayName).tag($0) }
             }

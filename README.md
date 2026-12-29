@@ -12,14 +12,20 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
   `TRUNCATE`.
 - Cada `UPDATE` o `DELETE` corre en una transacción: ves cuántas filas cambió y
   decides si confirmar o deshacer. También puedes usar `BEGIN` y `COMMIT`.
-- Edición de celdas con doble clic, con el SQL a la vista antes de aplicarlo. La
-  consulta debe salir de una sola tabla e incluir su clave primaria.
+- Edición en la propia tabla, en los cuatro motores: doble clic, escribe e Intro.
+  Los cambios quedan marcados hasta que los guardas o los descartas. En SQL puedes
+  ver antes las sentencias; la consulta debe salir de una sola tabla e incluir su
+  clave primaria.
+- Fila, documento o key completa editable, con validación de JSON. En MongoDB y
+  Redis, si alguien más cambió el dato, se avisa y no se guarda.
+- En Redis se editan el nombre, el valor y el TTL (`90 s`, `15 m`, `2 h`, `7 d`, o
+  vacío para que no expire). Las listas, hashes, sets y zsets se abren completos.
 - Cada conexión se abre en el árbol y muestra sus bases, tablas, columnas e
   índices. Con cientos de bases, búscalas por nombre o fija arriba las que más
   uses. Un clic en una base lleva a una pestaña de esa base; doble clic en una
   tabla muestra sus filas.
 - Exportar e importar conexiones, sin contraseñas, para llevarlas a otra Mac.
-- Panel dividido, paleta de comandos, fila completa como JSON y exportación a CSV
+- Panel dividido, paleta de comandos y exportación a CSV
   con clic derecho o desde la barra inferior (todos menos Redis).
 - Túnel SSH y autoridad TLS propia (archivo PEM).
 - Conexiones de producción marcadas en rojo y en solo lectura por defecto.
@@ -33,9 +39,13 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
 | `⌘K`        | Paleta: conexiones, bases, tablas, pestañas y comandos      |
 | `⌘D`        | Divide o une el panel                                       |
 | `⌘Y`        | Historial y favoritas                                       |
+| `Intro`     | Edita la fila elegida; `Tab` pasa a la celda siguiente      |
+| `⌘S`        | Guarda las celdas cambiadas o la fila abierta               |
+| `⌘N`, `⇧⌘N` | Crea una conexión o un proyecto                             |
+| `⌘F`        | Busca en el editor                                          |
 | `⌘C`        | Copia las filas seleccionadas                               |
 
-El doble clic en el árbol conecta. En MongoDB y Redis la app solo lee.
+El doble clic en el árbol conecta.
 
 ## Instalar
 

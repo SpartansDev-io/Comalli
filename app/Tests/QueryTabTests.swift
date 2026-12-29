@@ -131,45 +131,4 @@ struct QueryTabTests {
         #expect(tab.page?.affectedRows == 0)
         #expect(!library.workspace(for: shop).isInTransaction)
     }
-
-    @Test func editingACellCommitsOnlyIfTheRowChanged() async throws {
-        let columns = ["id", "cliente"].map {
-            EditableColumn(name: $0, isPrimaryKey: $0 == "id", isBinary: false)
-        }
-        let cell = try EditableCell(
-            row: ["7", "ana"],
-            column: 1,
-            table: EditableTable(database: "tienda", schema: nil, name: "pedidos", columns: columns),
-            keyColumns: ["id"],
-            dialect: .mySql
-        )
-
-        await tab.run()
-        let position = tab.position
-        let previous = await manager.server.executed.count
-        try await tab.apply("eva", to: cell)
-        #expect(tab.position == position)
-        let sql = "UPDATE `tienda`.`pedidos` SET `cliente` = 'eva' WHERE `id` = '7' LIMIT 1"
-        #expect(await manager.server.executed.dropFirst(previous).prefix(2) == [sql, "COMMIT"])
-
-        await #expect(throws: CellEditError.rowNotUpdated) {
-            try await tab.apply("nadie", to: cell)
-        }
-        #expect(await !manager.server.isInTransaction)
-    }
-
-    @Test func aCellNeedsItsWholePrimaryKey() {
-        let columns = [
-            EditableColumn(name: "id", isPrimaryKey: true, isBinary: false),
-            EditableColumn(name: "foto", isPrimaryKey: false, isBinary: true)
-        ]
-        let table = EditableTable(database: "tienda", schema: nil, name: "pedidos", columns: columns)
-
-        #expect(throws: CellEditError.missingKey) {
-            try EditableCell(row: ["7", nil], column: 0, table: table, keyColumns: ["id", "linea"], dialect: .mySql)
-        }
-        #expect(throws: CellEditError.binary) {
-            try EditableCell(row: ["7", nil], column: 1, table: table, keyColumns: ["id"], dialect: .mySql)
-        }
-    }
 }

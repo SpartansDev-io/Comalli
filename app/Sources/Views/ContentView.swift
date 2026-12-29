@@ -4,6 +4,7 @@ struct ContentView: View {
     @Environment(ConnectionLibrary.self) private var library
     @State private var selection: SidebarItem?
     @State private var editedProfile: ConnectionProfile?
+    @State private var projectAction: ProjectAction?
     @State private var showsPalette = false
     @State private var profileToDelete: ConnectionProfile?
 
@@ -12,15 +13,20 @@ struct ContentView: View {
             ConnectionTree(
                 selection: $selection,
                 edit: { editedProfile = $0 },
-                delete: { profileToDelete = $0 }
+                delete: { profileToDelete = $0 },
+                create: { editedProfile = ConnectionProfile(project: $0) },
+                changeProject: { projectAction = $0 }
             )
             .navigationSplitViewColumnWidth(min: 200, ideal: 250)
             .toolbar {
-                Button("Nueva conexión", systemImage: "plus") {
-                    editedProfile = ConnectionProfile()
-                }
-                .keyboardShortcut("n")
-                .disabled(!library.isLoaded)
+                Button("Nuevo proyecto", systemImage: "folder.badge.plus") { projectAction = .create }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .help("Nuevo proyecto (⇧⌘N)")
+                    .disabled(!library.isLoaded)
+                Button("Nueva conexión", systemImage: "plus", action: createConnection)
+                    .keyboardShortcut("n")
+                    .help("Nueva conexión (⌘N)")
+                    .disabled(!library.isLoaded)
             }
         } detail: {
             detail
@@ -42,10 +48,12 @@ struct ContentView: View {
                 library: library,
                 selectedID: selection?.connectionID,
                 select: { selection = .connection($0) },
-                createConnection: { editedProfile = ConnectionProfile() }
+                createConnection: createConnection,
+                createProject: { projectAction = .create }
             ).all())
         }
         .sheet(item: $editedProfile) { ConnectionForm(profile: $0) }
+        .sheet(item: $projectAction) { ProjectNameSheet(action: $0) }
         .confirmationDialog(
             "¿Borrar «\(profileToDelete?.name ?? "")»?",
             isPresented: $profileToDelete.isPresent(),
@@ -66,6 +74,12 @@ struct ContentView: View {
         } message: { message in
             Text(message)
         }
+    }
+
+    /// En el proyecto de la conexión elegida, que suele ser donde se trabaja.
+    private func createConnection() {
+        let project = library.profile(id: selection?.connectionID)?.project ?? ""
+        editedProfile = ConnectionProfile(project: project)
     }
 
     @ViewBuilder private var detail: some View {

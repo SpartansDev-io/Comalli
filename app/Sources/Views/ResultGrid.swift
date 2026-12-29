@@ -7,12 +7,20 @@ struct ResultGrid: NSViewRepresentable {
     let revision: Int
     /// Al recargar las mismas filas se conserva el desplazamiento.
     let position: Int
+    let pending: PendingEdits
     let actions: Actions
 
     struct Actions {
-        /// Nada, si el motor no permite la acción.
-        let edit: ((_ row: Int, _ column: Int) -> Void)?
-        let showJSON: ((_ row: Int) -> Void)?
+        /// Cierto si la celda se puede escribir ahí mismo. Si no, quien responde
+        /// abre otro editor o explica por qué.
+        let canEditInline: @MainActor (_ row: Int, _ column: Int) async -> Bool
+        let commit: @MainActor (_ value: String?, _ row: Int, _ column: Int) -> Void
+        let openEditor: @MainActor (_ row: Int, _ column: Int) -> Void
+        let openRow: @MainActor (_ row: Int) -> Void
+        let rowTitle: String
+        /// Nada en Redis, que no tiene valores nulos.
+        let clear: (@MainActor (_ row: Int, _ column: Int) -> Void)?
+        let isReadOnly: Bool
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -28,6 +36,9 @@ struct ResultGrid: NSViewRepresentable {
         table.target = context.coordinator
         table.doubleAction = #selector(Coordinator.editClickedCell)
         table.menu = context.coordinator.makeMenu()
+        table.editSelectedRow = { [weak coordinator = context.coordinator] in
+            coordinator?.editSelectedRow()
+        }
         table.selectedText = { [weak coordinator = context.coordinator] rows in
             coordinator?.tabSeparated(rows) ?? ""
         }
@@ -43,26 +54,37 @@ struct ResultGrid: NSViewRepresentable {
         guard let table = scrollView.documentView as? NSTableView else { return }
         context.coordinator.actions = actions
         context.coordinator.show(page, revision: revision, position: position, in: table)
+        context.coordinator.show(pending)
     }
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
+    struct OpenField {
+        let cell: NSTextField
+        let row: Int
+        let column: Int
+    }
+
     @MainActor
-    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuItemValidation {
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         private static let cellIdentifier = NSUserInterfaceItemIdentifier("cell")
         private static let columnWidth: CGFloat = 160
 
-        private var columns: [String] = []
-        private var rows: [[String?]] = []
+        private(set) var columns: [String] = []
+        private(set) var rows: [[String?]] = []
+        private(set) var pending = PendingEdits()
         private var revision: Int?
         private var position: Int?
-        private weak var table: NSTableView?
+        private(set) weak var table: NSTableView?
         var actions: Actions?
+        /// La celda donde se está escribiendo.
+        var editing: OpenField?
 
         func show(_ page: QueryPage, revision: Int, position: Int, in table: NSTableView) {
             guard revision != self.revision else { return }
+            cancelEditing()
             self.revision = revision
             self.table = table
             if columns != page.columns {
@@ -81,54 +103,35 @@ struct ResultGrid: NSViewRepresentable {
             }
         }
 
-        func makeMenu() -> NSMenu {
-            let menu = NSMenu()
-            for (title, action) in [
-                ("Editar celda…", #selector(editClickedCell)),
-                ("Copiar celda", #selector(copyClickedCell)),
-                ("Ver fila como JSON", #selector(showClickedRow))
-            ] {
-                menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
-            }
-            return menu
-        }
-
-        func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-            guard clickedCell != nil else { return false }
-            return switch menuItem.action {
-            case #selector(editClickedCell): actions?.edit != nil
-            case #selector(showClickedRow): actions?.showJSON != nil
-            default: true
+        /// Repinta sin recargar: recargar cerraría la celda que se está editando.
+        func show(_ pending: PendingEdits) {
+            guard pending != self.pending else { return }
+            self.pending = pending
+            table?.enumerateAvailableRowViews { rowView, row in
+                for index in 0..<rowView.numberOfColumns {
+                    guard let cell = rowView.view(atColumn: index) as? NSTextField, cell !== editing?.cell,
+                          let column = self.column(at: index)
+                    else { continue }
+                    fill(cell, row: row, column: column)
+                }
             }
         }
 
-        @objc private func copyClickedCell() {
-            guard let cell = clickedCell else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(rows[cell.row][cell.column] ?? "", forType: .string)
+        /// El índice de los datos: las columnas se pueden reordenar en la tabla.
+        func column(at index: Int) -> Int? {
+            guard let table, table.tableColumns.indices.contains(index) else { return nil }
+            return Int(table.tableColumns[index].identifier.rawValue)
         }
 
-        @objc private func showClickedRow() {
-            guard let cell = clickedCell else { return }
-            actions?.showJSON?(cell.row)
-        }
-
-        @objc func editClickedCell() {
-            guard let cell = clickedCell else { return }
-            actions?.edit?(cell.row, cell.column)
-        }
-
-        private var clickedCell: (row: Int, column: Int)? {
-            guard let table, rows.indices.contains(table.clickedRow),
-                  table.tableColumns.indices.contains(table.clickedColumn),
-                  let column = Int(table.tableColumns[table.clickedColumn].identifier.rawValue)
-            else { return nil }
-            return (table.clickedRow, column)
+        func value(row: Int, column: Int) -> String? {
+            pending.value(row: row, column: column) ?? rows[row][column]
         }
 
         func tabSeparated(_ selection: IndexSet) -> String {
             selection
-                .map { rows[$0].map { $0 ?? "NULL" }.joined(separator: "\t") }
+                .map { row in
+                    columns.indices.map { value(row: row, column: $0) ?? "NULL" }.joined(separator: "\t")
+                 }
                 .joined(separator: "\n")
         }
 
@@ -146,11 +149,19 @@ struct ResultGrid: NSViewRepresentable {
             else { return nil }
             let recycled = tableView.makeView(withIdentifier: Self.cellIdentifier, owner: nil)
             let cell = recycled as? NSTextField ?? makeCell()
-            let value = rows[row][column]
+            fill(cell, row: row, column: column)
+            return cell
+        }
+
+        func fill(_ cell: NSTextField, row: Int, column: Int) {
+            guard rows.indices.contains(row), rows[row].indices.contains(column) else { return }
+            let value = value(row: row, column: column)
+            let isChanged = pending.value(row: row, column: column) != nil
             cell.stringValue = value ?? "NULL"
             cell.textColor = value == nil ? .tertiaryLabelColor : .labelColor
-            cell.toolTip = value
-            return cell
+            cell.toolTip = isChanged ? "Antes: \(rows[row][column] ?? "NULL")" : value
+            cell.drawsBackground = isChanged
+            cell.backgroundColor = .systemYellow.withAlphaComponent(0.35)
         }
 
         /// El índice identifica la columna porque los nombres se pueden repetir.
@@ -177,6 +188,16 @@ struct ResultGrid: NSViewRepresentable {
 
 final class CopyableTableView: NSTableView {
     var selectedText: ((IndexSet) -> String)?
+    var editSelectedRow: (() -> Void)?
+
+    /// Intro edita la fila elegida, como el doble clic.
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == "\r", selectedRowIndexes.count == 1 {
+            editSelectedRow?()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
 
     @objc func copy(_ sender: Any?) {
         guard let selectedText, !selectedRowIndexes.isEmpty else { return }

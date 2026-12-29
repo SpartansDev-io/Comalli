@@ -15,6 +15,7 @@ extension ConnectionLibrary {
             manager: ConnectionManager(observer: relay),
             idleClosures: relay.closedConnections,
             profileStore: JSONFileStore(fileURL: folder.appending(path: "connections.json")),
+            projectStore: JSONFileStore(fileURL: folder.appending(path: "projects.json")),
             credentialStore: KeychainStore(),
             workspaces: WorkspaceRegistry(
                 store: JSONFileStore(fileURL: folder.appending(path: "tabs.json"))

@@ -17,6 +17,7 @@ struct ComalliApp: App {
         // Quita «Cerrar» del menú: cerraría la ventana sin preguntar.
         .commands {
             CommandGroup(replacing: .saveItem) {}
+            TextEditingCommands()
             CommandGroup(replacing: .importExport) {
                 Button("Importar conexiones…") { ConnectionTransfer.importConnections(into: library) }
                 Button("Exportar conexiones…") { ConnectionTransfer.exportConnections(of: library) }
@@ -34,7 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             await library.saveWorkspaces()
             await library.saveHistory()
-            let isBlocked = await library.hasOpenTransactions()
+            let hasTransactions = await library.hasOpenTransactions()
+            let isBlocked = hasTransactions || library.hasPendingEdits
             sender.reply(toApplicationShouldTerminate: !isBlocked || confirmsLosingChanges())
         }
         return .terminateLater
@@ -42,10 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func confirmsLosingChanges() -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Hay una transacción sin confirmar"
-        alert.informativeText = "Si sales ahora, el servidor deshará sus cambios."
+        alert.messageText = "Hay cambios sin guardar"
+        alert.informativeText = "Si sales ahora, se perderán las celdas editadas y las transacciones sin confirmar."
         alert.addButton(withTitle: "Cancelar")
-        alert.addButton(withTitle: "Salir y deshacer")
+        alert.addButton(withTitle: "Salir sin guardar")
         return alert.runModal() == .alertSecondButtonReturn
     }
 }

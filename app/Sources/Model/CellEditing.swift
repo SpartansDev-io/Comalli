@@ -5,8 +5,9 @@ enum CellEditError: LocalizedError, Equatable {
     case notATable
     case missingKey
     case binary
-    case tooLong
+    case fixed(String)
     case rowNotUpdated
+    case pendingChanges
 
     var errorDescription: String? {
         switch self {
@@ -18,22 +19,80 @@ enum CellEditError: LocalizedError, Equatable {
             "Incluye en la consulta toda la clave primaria: sin ella no se puede identificar la fila."
         case .binary:
             "Los valores binarios no se pueden editar como texto."
-        case .tooLong:
-            "El valor se muestra recortado; editarlo aquí perdería el resto."
+        case .fixed(let column):
+            "«\(column)» no se puede cambiar."
         case .rowNotUpdated:
             "No se cambió ninguna fila. Puede que ya no exista o que ya tuviera ese valor."
+        case .pendingChanges:
+            "Guarda o descarta primero los cambios de la tabla."
         }
     }
 }
 
-/// Celda lista para editar: ya se sabe qué fila de qué tabla es.
-struct EditableCell: Identifiable, Equatable, Sendable {
-    /// El núcleo recorta las celdas a partir de este tamaño.
-    private static let maximumLength = 2_000
+/// Dónde conviene editar una celda.
+enum CellEditMode: Equatable {
+    case inline
+    /// Un texto con saltos de línea o una estructura no cabe en la celda.
+    case window
+    /// La celda no muestra todo el valor: hay que abrir la fila completa.
+    case document
 
-    let id = UUID()
-    let column: String
+    /// El núcleo recorta las celdas a partir de este tamaño.
+    static let maximumLength = 2_000
+    private static let maximumInlineLength = 200
+
+    init(value: String?) {
+        let value = value ?? ""
+        if value.count > Self.maximumLength {
+            self = .document
+        } else if value.count > Self.maximumInlineLength || value.contains(where: \.isNewline)
+            || value.hasPrefix("{") || value.hasPrefix("[") {
+            self = .window
+        } else {
+            self = .inline
+        }
+    }
+}
+
+struct EditedCell: Identifiable, Equatable {
+    let row: Int
+    let column: Int
+    let name: String
     let value: String?
+
+    var id: [Int] { [row, column] }
+}
+
+/// Celdas cambiadas que aún no se guardan, por fila y columna del resultado.
+struct PendingEdits: Equatable {
+    private(set) var rows: [Int: [Int: String?]] = [:]
+
+    var isEmpty: Bool { rows.isEmpty }
+    var cellCount: Int { rows.values.reduce(0) { $0 + $1.count } }
+
+    /// Nada, si la celda no cambió; `.some(nil)`, si pasó a NULL.
+    func value(row: Int, column: Int) -> String?? {
+        rows[row]?[column]
+    }
+
+    /// Volver al valor original quita el cambio.
+    mutating func set(_ value: String?, row: Int, column: Int, original: String?) {
+        var cells = rows[row] ?? [:]
+        if value == original {
+            cells.removeValue(forKey: column)
+        } else {
+            cells.updateValue(value, forKey: column)
+        }
+        rows[row] = cells.isEmpty ? nil : cells
+    }
+
+    mutating func discard(row: Int) {
+        rows[row] = nil
+    }
+}
+
+/// Fila de una tabla SQL lista para editar: ya se sabe cuál es.
+struct EditableRow: Equatable, Sendable {
     private let table: EditableTable
     private let dialect: SqlDialect
     private let key: [CellValue]
@@ -41,34 +100,46 @@ struct EditableCell: Identifiable, Equatable, Sendable {
     /// - Parameter keyColumns: la clave primaria completa de la tabla. El
     ///   resultado no dice si le falta alguna columna.
     init(
-        row: [String?],
-        column index: Int,
+        cells: [String?],
         table: EditableTable,
         keyColumns: [String],
         dialect: SqlDialect
     ) throws {
-        let column = table.columns[index]
-        guard !column.isBinary else { throw CellEditError.binary }
-        guard (row[index]?.count ?? 0) <= Self.maximumLength else { throw CellEditError.tooLong }
-
-        let key = zip(table.columns, row).filter { $0.0.isPrimaryKey }
+        let key = zip(table.columns, cells).filter { $0.0.isPrimaryKey }
         guard !keyColumns.isEmpty, Set(key.map(\.0.name)) == Set(keyColumns),
-              key.allSatisfy({ !$0.0.isBinary && ($0.1?.count ?? .max) <= Self.maximumLength })
+              key.allSatisfy({ !$0.0.isBinary && ($0.1?.count ?? .max) <= CellEditMode.maximumLength })
         else { throw CellEditError.missingKey }
-
-        self.column = column.name
         self.table = table
         self.dialect = dialect
         self.key = key.map { CellValue(column: $0.0.name, value: $0.1) }
-        value = row[index]
     }
 
-    func sql(settingTo newValue: String?) -> String {
-        updateCellSql(edit: CellEdit(
-            dialect: dialect,
-            table: table,
-            change: CellValue(column: column, value: newValue),
-            key: key
-        ))
+    func sql(setting changes: [CellValue]) throws -> String {
+        let binary = Set(table.columns.filter(\.isBinary).map(\.name))
+        guard !changes.contains(where: { binary.contains($0.column) }) else {
+            throw CellEditError.binary
+        }
+        return updateRowSql(edit: RowEdit(dialect: dialect, table: table, changes: changes, key: key))
     }
+
+    func sql(from original: String, to edited: String) throws -> String? {
+        let changes = try rowJsonChanges(
+            original: original,
+            edited: edited,
+            jsonColumns: table.columns.filter(\.isJson).map(\.name),
+            dialect: dialect
+        )
+        return changes.isEmpty ? nil : try sql(setting: changes)
+    }
+}
+
+/// Fila completa abierta en su ventana.
+struct OpenDocument: Identifiable {
+    let id = UUID()
+    let row: Int
+    let content: RowDocument
+    /// Por qué no se puede editar, si es el caso.
+    let obstacle: String?
+
+    var isJSON: Bool { content.format == .json }
 }

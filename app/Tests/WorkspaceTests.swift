@@ -99,7 +99,7 @@ struct WorkspaceTests {
         await tab.showNextPage()
 
         #expect(tab.canReadAgain)
-        #expect(try await tab.rowJSON(at: 0) == "1:0")
+        #expect(try await tab.document(at: 0).content.text.contains("1:0"))
         try await tab.export(to: URL(filePath: "/tmp/x.csv"))
         #expect(tab.notice == "Filas exportadas: 3")
         #expect(!tab.isRunning)

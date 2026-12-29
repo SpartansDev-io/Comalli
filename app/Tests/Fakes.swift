@@ -17,6 +17,10 @@ actor FakeServer {
         return starts
     }
 
+    func record(_ change: String) {
+        executed.append(change)
+    }
+
     func expireTransaction() {
         isInTransaction = false
     }
@@ -70,17 +74,19 @@ final class FakeManager: ConnectionManagerProtocol {
                 nextCursor: nil,
                 affectedRows: changesRows ? 1 : 0,
                 startedTransaction: started,
-                editable: nil
+                editable: nil,
+                rowIds: []
             )
         }
         let page = request.cursor.flatMap(Int.init) ?? 0
         return QueryPage(
-            columns: ["eco"],
-            rows: [["\(request.target ?? "-"):\(request.text):\(page)"]],
+            columns: ["eco", "id", "cliente", "foto"],
+            rows: ["7", "8"].map { ["\(request.target ?? "-"):\(request.text):\(page)", $0, "ana", nil] },
             nextCursor: page < 2 ? String(page + 1) : nil,
             affectedRows: nil,
             startedTransaction: false,
-            editable: nil
+            editable: .orders,
+            rowIds: ["a", "b"]
         )
     }
 
@@ -89,8 +95,23 @@ final class FakeManager: ConnectionManagerProtocol {
         return [.orders]
     }
 
-    func fullRow(id: String, request: RowRequest) async throws -> String {
-        "\(request.query.cursor ?? "0"):\(request.index)"
+    func fullRow(id: String, request: RowRequest) async throws -> RowDocument {
+        RowDocument(
+            text: #"{"id": 7, "cliente": "ana", "fila": "\#(request.query.cursor ?? "0"):\#(request.index)"}"#,
+            format: .json,
+            isEditable: true
+        )
+    }
+
+    /// Como en el núcleo, un cambio sobre algo distinto a lo guardado se rechaza.
+    func saveCells(id: String, change: RowChange) async throws {
+        guard !change.cells.contains(where: { $0.value == "nadie" }) else { throw ConnectionError.RowChanged }
+        let cells = change.cells.map { "\($0.column)=\($0.value ?? "NULL")" }
+        await server.record("\(change.rowId):\(cells.joined(separator: ","))")
+    }
+
+    func saveDocument(id: String, change: DocumentChange) async throws {
+        await server.record("\(change.rowId):\(change.edited)")
     }
 
     func exportCsv(
@@ -118,6 +139,17 @@ final class FakeManager: ConnectionManagerProtocol {
         if let failure { throw failure }
         return Self.info
     }
+}
+
+extension EditableTable {
+    static let orders = EditableTable(
+        database: "tienda",
+        schema: nil,
+        name: "pedidos",
+        columns: ["eco", "id", "cliente", "foto"].map {
+            EditableColumn(name: $0, isPrimaryKey: $0 == "id", isBinary: $0 == "foto", isJson: false)
+        }
+    )
 }
 
 extension TableInfo {
@@ -161,6 +193,7 @@ extension ConnectionLibrary {
         profiles: MemoryProfileStore,
         manager: FakeManager = FakeManager(),
         idleClosures: AsyncStream<String> = AsyncStream { $0.finish() },
+        projects: MemoryStore<[String]> = MemoryStore(),
         credentials: MemoryCredentialStore = MemoryCredentialStore(),
         tabs: MemoryStore<WorkspaceRegistry.Saved> = MemoryStore(),
         history: MemoryStore<[HistoryEntry]> = MemoryStore()
@@ -169,6 +202,7 @@ extension ConnectionLibrary {
             manager: manager,
             idleClosures: idleClosures,
             profileStore: profiles,
+            projectStore: projects,
             credentialStore: credentials,
             workspaces: WorkspaceRegistry(store: tabs),
             history: QueryHistory(store: history)

@@ -19,7 +19,7 @@ struct ResultGridTests {
             nextCursor: nil,
             affectedRows: nil,
             startedTransaction: false,
-            editable: nil
+            editable: nil, rowIds: []
         )
 
         coordinator.show(page, revision: 1, position: 1, in: table)
@@ -34,11 +34,11 @@ struct ResultGridTests {
     @Test func replacesColumnsWhenTheQueryChanges() {
         let first = QueryPage(
             columns: ["a", "b"], rows: [], nextCursor: nil, affectedRows: nil,
-            startedTransaction: false, editable: nil
+            startedTransaction: false, editable: nil, rowIds: []
         )
         let second = QueryPage(
             columns: ["c"], rows: [["1"]], nextCursor: nil, affectedRows: nil,
-            startedTransaction: false, editable: nil
+            startedTransaction: false, editable: nil, rowIds: []
         )
 
         coordinator.show(first, revision: 1, position: 1, in: table)
@@ -62,11 +62,11 @@ struct ResultGridTests {
             nextCursor: nil,
             affectedRows: nil,
             startedTransaction: false,
-            editable: nil
+            editable: nil, rowIds: []
         )
         let few = QueryPage(
             columns: ["b", "c"], rows: [["2", "3"]], nextCursor: nil, affectedRows: nil,
-            startedTransaction: false, editable: nil
+            startedTransaction: false, editable: nil, rowIds: []
         )
 
         coordinator.show(many, revision: 1, position: 1, in: table)
@@ -76,5 +76,76 @@ struct ResultGridTests {
 
         #expect(table.numberOfRows == 1)
         #expect(table.tableColumns.count == 2)
+    }
+
+    @Test func typingInACellCommitsWithReturnAndDiscardsWithEscape() async throws {
+        table.dataSource = coordinator
+        table.delegate = coordinator
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        scrollView.documentView = table
+        let window = NSWindow(contentRect: scrollView.frame, styleMask: [], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = scrollView
+        var commits: [String?] = []
+        coordinator.actions = ResultGrid.Actions(
+            canEditInline: { _, _ in true },
+            commit: { value, _, _ in commits.append(value) },
+            openEditor: { _, _ in },
+            openRow: { _ in },
+            rowTitle: "",
+            clear: nil,
+            isReadOnly: false
+        )
+        let page = QueryPage(
+            columns: ["a", "b"], rows: [["1", nil]], nextCursor: nil, affectedRows: nil,
+            startedTransaction: false, editable: nil, rowIds: []
+        )
+        coordinator.show(page, revision: 1, position: 1, in: table)
+        window.layoutIfNeeded()
+
+        try await type("x", column: 0, then: #selector(NSResponder.insertTab))
+        #expect(commits == ["x"])
+        // Tab dejó abierta la celda NULL de al lado: sin escribir, no cambia.
+        for _ in 0..<100 where coordinator.editing == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(coordinator.editing?.column == 1)
+        press(#selector(NSResponder.insertNewline))
+        #expect(commits.count == 1)
+
+        try await type("y", column: 0, then: #selector(NSResponder.cancelOperation))
+        #expect(commits.count == 1)
+        #expect(coordinator.editing == nil)
+    }
+
+    private func type(_ text: String, column: Int, then selector: Selector) async throws {
+        coordinator.beginEditing(row: 0, column: column)
+        for _ in 0..<100 where coordinator.editing == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let field = try #require(coordinator.editing?.cell)
+        field.stringValue = text
+        press(selector)
+    }
+
+    private func press(_ selector: Selector) {
+        guard let field = coordinator.editing?.cell else { return }
+        _ = coordinator.control(field, textView: NSTextView(), doCommandBy: selector)
+    }
+
+    @Test func marksChangedCells() {
+        let page = QueryPage(
+            columns: ["a"], rows: [["1"]], nextCursor: nil, affectedRows: nil,
+            startedTransaction: false, editable: nil, rowIds: []
+        )
+        coordinator.show(page, revision: 1, position: 1, in: table)
+        var pending = PendingEdits()
+        pending.set("2", row: 0, column: 0, original: "1")
+
+        coordinator.show(pending)
+
+        #expect(cell(row: 0, column: 0)?.stringValue == "2")
+        #expect(cell(row: 0, column: 0)?.drawsBackground == true)
+        #expect(coordinator.tabSeparated([0]) == "2")
     }
 }

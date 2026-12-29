@@ -1,17 +1,18 @@
 import SwiftUI
 
-/// Muestra el SQL exacto que se ejecutará antes de aplicar el cambio.
+/// Para textos de varias líneas y estructuras. Deja el cambio pendiente, igual que
+/// escribir en la tabla.
 struct CellEditor: View {
     @Environment(\.dismiss) private var dismiss
-    let cell: EditableCell
-    let apply: (String?) async throws -> Void
+    let cell: EditedCell
+    let allowsNull: Bool
+    let apply: (String?) -> Void
     @State private var text: String
     @State private var isNull: Bool
-    @State private var isApplying = false
-    @State private var errorMessage: String?
 
-    init(cell: EditableCell, apply: @escaping (String?) async throws -> Void) {
+    init(cell: EditedCell, allowsNull: Bool, apply: @escaping (String?) -> Void) {
         self.cell = cell
+        self.allowsNull = allowsNull
         self.apply = apply
         _text = State(initialValue: cell.value ?? "")
         _isNull = State(initialValue: cell.value == nil)
@@ -19,50 +20,48 @@ struct CellEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Editar \(cell.column)").font(.headline)
-            CodeEditor(text: $text, isEditable: !isNull, syntax: nil)
+            Text("Editar \(cell.name)").font(.headline)
+            CodeEditor(text: $text, isEditable: !isNull, syntax: isStructure ? .mySql : nil)
                 .border(.separator)
-                .frame(height: 110)
                 .opacity(isNull ? 0.4 : 1)
-            Toggle("NULL", isOn: $isNull)
-            ScrollView {
-                Text(cell.sql(settingTo: newValue))
-                    .font(.system(.callout, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-            }
-            .frame(height: 90)
-            .background(.quaternary, in: .rect(cornerRadius: 6))
-            if let errorMessage {
-                Text(errorMessage).foregroundStyle(.red)
-            }
             HStack {
+                if allowsNull {
+                    Toggle("NULL", isOn: $isNull)
+                }
+                if isStructure {
+                    FormatButton(text: $text)
+                }
                 Spacer()
                 Button("Cancelar", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Aplicar") {
-                    Task { await submit() }
+                Button("Aceptar") {
+                    apply(newValue)
+                    dismiss()
                 }
                 .keyboardShortcut(.return)
-                .disabled(isApplying || newValue == cell.value)
-                .help("Aplicar (⌘↩)")
+                .disabled(newValue == cell.value)
+                .help("Aceptar (⌘↩)")
             }
         }
         .padding()
-        .frame(width: 480)
+        .frame(minWidth: 520, minHeight: 320)
     }
 
     private var newValue: String? { isNull ? nil : text }
 
-    private func submit() async {
-        isApplying = true
-        defer { isApplying = false }
-        do {
-            try await apply(newValue)
-            dismiss()
-        } catch {
-            errorMessage = error.localizedDescription
+    private var isStructure: Bool {
+        cell.value?.hasPrefix("{") == true || cell.value?.hasPrefix("[") == true
+    }
+}
+
+struct FormatButton: View {
+    @Binding var text: String
+
+    var body: some View {
+        let formatted = try? formatJson(text: text)
+        Button("Dar formato") {
+            text = formatted ?? text
         }
+        .disabled(formatted == nil || formatted == text)
     }
 }

@@ -6,6 +6,8 @@ struct ConnectionTree: View {
     @Binding var selection: SidebarItem?
     let edit: (ConnectionProfile) -> Void
     let delete: (ConnectionProfile) -> Void
+    let create: (_ project: String) -> Void
+    let changeProject: (ProjectAction) -> Void
     @State private var search = ""
     @State private var expanded: Set<SidebarItem> = []
 
@@ -13,7 +15,13 @@ struct ConnectionTree: View {
         let groups = library.groups(matching: search)
         List(selection: $selection) {
             ForEach(groups) { group in
-                ProjectBranch(group: group, search: search.trimmed, expanded: $expanded)
+                ProjectBranch(
+                    group: group,
+                    search: search.trimmed,
+                    create: create,
+                    changeProject: changeProject,
+                    expanded: $expanded
+                )
             }
         }
         .listStyle(.sidebar)
@@ -26,7 +34,7 @@ struct ConnectionTree: View {
             items.first.map(open)
         }
         .overlay {
-            if library.isLoaded && library.profiles.isEmpty {
+            if library.isLoaded && library.profiles.isEmpty && library.projects.isEmpty {
                 ContentUnavailableView {
                     Label("Sin conexiones", systemImage: "tray")
                 } description: {
@@ -122,8 +130,11 @@ private struct CopyNameButton: View {
 }
 
 private struct ProjectBranch: View {
+    @Environment(ConnectionLibrary.self) private var library
     let group: ConnectionLibrary.ProjectGroup
     let search: String
+    let create: (_ project: String) -> Void
+    let changeProject: (ProjectAction) -> Void
     @Binding var expanded: Set<SidebarItem>
     @State private var isExpanded = true
 
@@ -132,8 +143,28 @@ private struct ProjectBranch: View {
             ForEach(group.profiles) { profile in
                 ConnectionBranch(profile: profile, search: search, expanded: $expanded)
             }
+            if group.profiles.isEmpty {
+                Button("Nueva conexión…", systemImage: "plus") { create(group.name) }
+                    .buttonStyle(.borderless)
+            }
         } label: {
             Label(group.name.nilIfEmpty ?? "Sin proyecto", systemImage: "folder")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .contextMenu { menu }
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        Button("Nueva conexión aquí…") { create(group.name) }
+        if !group.name.isEmpty {
+            Button("Renombrar proyecto…") { changeProject(.rename(group.name)) }
+            // Con una búsqueda activa, el grupo puede no mostrar todas.
+            if group.profiles.isEmpty {
+                Button("Borrar proyecto") {
+                    Task { await library.removeEmptyProject(group.name) }
+                }
+            }
         }
     }
 }
