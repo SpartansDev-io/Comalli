@@ -1,5 +1,7 @@
 #[derive(Debug, Clone, Default, uniffi::Record)]
 pub struct QueryRequest {
+    /// Identifica la ejecución para poder cancelarla.
+    pub id: String,
     /// SQL en `MySQL`, filtro JSON en `MongoDB` y patrón de keys en Redis.
     pub text: String,
     /// Base de datos en `MySQL` o `base.colección` en `MongoDB`.

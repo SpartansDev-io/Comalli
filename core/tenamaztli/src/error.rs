@@ -2,6 +2,8 @@
 pub enum ConnectionError {
     #[error("el servidor no respondió en {seconds} s")]
     Timeout { seconds: u64 },
+    #[error("consulta cancelada")]
+    Cancelled,
     #[error("la conexión es de solo lectura")]
     ReadOnly,
     #[error("no hay una conexión activa")]

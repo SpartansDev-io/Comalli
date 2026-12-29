@@ -3,7 +3,6 @@ mod mongo;
 mod mysql;
 mod redis;
 mod slot;
-mod sql;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +12,7 @@ use async_trait::async_trait;
 use crate::config::{ConnectionConfig, Engine};
 use crate::error::{ConnectionError, Result};
 use crate::query::{QueryPage, QueryRequest};
+use crate::schema::TableInfo;
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Los sockets se abren solo si hay operaciones simultáneas que los necesiten.
@@ -31,6 +31,9 @@ pub trait DatabaseDriver: Send + Sync {
     async fn server_version(&self) -> Result<String>;
     /// Bases de datos o colecciones sobre las que se puede consultar.
     async fn list_targets(&self) -> Result<Vec<String>>;
+    /// Tablas y columnas de `target`, para el autocompletado y el árbol.
+    async fn describe(&self, target: Option<String>) -> Result<Vec<TableInfo>>;
+    /// Soltar el futuro cancela la consulta también en el servidor.
     async fn query(&self, request: QueryRequest) -> Result<QueryPage>;
     async fn disconnect(&self);
 }

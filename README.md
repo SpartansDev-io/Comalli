@@ -6,10 +6,22 @@ Requiere macOS 14 o posterior y Apple Silicon.
 - Árbol de conexiones por proyecto, con búsqueda, y contraseñas en Keychain.
 - Editor SQL para MySQL, filtros JSON para MongoDB y búsqueda de keys con tipo y
   TTL para Redis. Resultados de 200 filas por página; en Redis puede variar.
+- Pestañas por conexión que se conservan al cerrar la app, con colores,
+  autocompletado del esquema, historial y consultas favoritas.
+- Confirmación antes de un `UPDATE` o `DELETE` sin `WHERE`, un `DROP` o un
+  `TRUNCATE`.
 - Conexiones de producción marcadas en rojo y en solo lectura por defecto.
 
-`⌘↩` ejecuta la consulta, `⌘C` copia las filas seleccionadas y el doble clic en
-el árbol conecta. En MongoDB y Redis la app solo lee.
+| Atajo       | Qué hace                                                    |
+| ----------- | ----------------------------------------------------------- |
+| `⌘↩`        | Ejecuta la selección o la sentencia donde está el cursor    |
+| `⌘.`        | Cancela la consulta, también en el servidor si es MySQL     |
+| `Esc`       | Muestra u oculta las sugerencias; `Tab` acepta la elegida   |
+| `⌘T` y `⌘W` | Abre y cierra pestañas                                      |
+| `⌘Y`        | Historial y favoritas                                       |
+| `⌘C`        | Copia las filas seleccionadas                               |
+
+El doble clic en el árbol conecta. En MongoDB y Redis la app solo lee.
 
 ## Instalar
 
@@ -57,7 +69,7 @@ Las reglas del proyecto y la estructura del repositorio están en
 Actualiza `MARKETING_VERSION` en `app/project.yml`, haz commit y crea el tag:
 
 ```sh
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.3.0 && git push origin v0.3.0
 ```
 
 GitHub Actions compila la app y publica el `.zip` en un Release. El build de
@@ -67,6 +79,9 @@ macOS corre solo con tags `v*`.
 
 - Cada consulta se corta a los 30 s. Una escritura cortada puede terminar de
   ejecutarse en el servidor.
+- Colores y sugerencias se apagan en textos de más de 50,000 caracteres.
+- Las sentencias que fijan contraseñas no se guardan en el historial ni en las
+  pestañas.
 - Las celdas muestran hasta 2,000 caracteres.
 - MongoDB se conecta a un único host. No acepta URIs `mongodb+srv://`.
 - TLS valida contra autoridades públicas; no acepta certificados autofirmados.

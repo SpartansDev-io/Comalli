@@ -17,6 +17,7 @@ use super::{
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
 use crate::query::{QueryPage, QueryRequest};
+use crate::schema::{ColumnInfo, TableInfo};
 
 const APP_NAME: &str = "Comalli";
 const DEFAULT_AUTH_DATABASE: &str = "admin";
@@ -26,6 +27,8 @@ const SERVER_SELECTION_TIMEOUT: Duration = Duration::from_secs(4);
 /// El driver abre un socket de monitoreo aparte del pool, y también cuenta.
 const MAX_POOL_SIZE: u32 = MAX_CONNECTIONS_PER_SERVER as u32 - 1;
 
+/// Los documentos no tienen esquema: se deduce de los primeros.
+const SAMPLED_DOCUMENTS: i64 = 50;
 /// Documentos con claves dinámicas podrían generar miles de columnas.
 const MAX_COLUMNS: usize = 100;
 
@@ -125,6 +128,27 @@ impl DatabaseDriver for MongoDriver {
         Ok(targets)
     }
 
+    async fn describe(&self, target: Option<String>) -> Result<Vec<TableInfo>> {
+        let (database, collection) = split_target(target.as_deref())?;
+        let mut cursor = self
+            .client
+            .get()?
+            .database(database)
+            .collection::<Document>(collection)
+            .find(Document::new())
+            .limit(SAMPLED_DOCUMENTS)
+            .max_time(QUERY_TIMEOUT)
+            .await?;
+        let mut columns: Vec<ColumnInfo> = Vec::new();
+        while cursor.advance().await? {
+            add_fields(&mut columns, &cursor.deserialize_current()?);
+        }
+        Ok(vec![TableInfo {
+            name: collection.to_owned(),
+            columns,
+        }])
+    }
+
     async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
         let (database, collection) = split_target(request.target.as_deref())?;
         let offset = parse_offset(request.cursor.as_deref())?;
@@ -200,6 +224,19 @@ fn tabulate(documents: Vec<Document>, next_cursor: Option<String>) -> QueryPage 
         rows,
         next_cursor,
         affected_rows: None,
+    }
+}
+
+fn add_fields(columns: &mut Vec<ColumnInfo>, document: &Document) {
+    for (name, value) in document {
+        if columns.len() < MAX_COLUMNS && columns.iter().all(|column| column.name != *name) {
+            columns.push(ColumnInfo {
+                name: name.clone(),
+                data_type: format!("{:?}", value.element_type()),
+                is_primary_key: name == "_id",
+                is_nullable: name != "_id",
+            });
+        }
     }
 }
 

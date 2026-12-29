@@ -9,11 +9,13 @@ struct StorageTests {
         let fileURL = folder.appending(path: "connections.json")
         let profile = ConnectionProfile(name: "Pedidos", project: "Tienda", username: "ana")
 
-        try await JSONProfileStore(fileURL: fileURL).save([profile])
-        let loaded = try await JSONProfileStore(fileURL: fileURL).load()
+        try await JSONFileStore<[ConnectionProfile]>(fileURL: fileURL).save([profile])
+        let loaded = try await JSONFileStore<[ConnectionProfile]>(fileURL: fileURL).load()
         let contents = try String(contentsOf: fileURL, encoding: .utf8)
+        let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
 
         #expect(loaded == [profile])
+        #expect(attributes[.posixPermissions] as? Int == 0o600)
         #expect(!contents.localizedCaseInsensitiveContains("password"))
     }
 
@@ -31,6 +33,6 @@ struct StorageTests {
 
     @Test func missingFileMeansNoConnections() async throws {
         let fileURL = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
-        #expect(try await JSONProfileStore(fileURL: fileURL).load().isEmpty)
+        #expect(try await JSONFileStore<[ConnectionProfile]>(fileURL: fileURL).load() == nil)
     }
 }

@@ -14,11 +14,11 @@ struct ConnectionLibraryTests {
         store: MemoryProfileStore,
         failure: ConnectionError? = nil
     ) -> ConnectionLibrary {
-        ConnectionLibrary(
-            manager: FakeManager(failure: failure),
+        .fake(
+            profiles: store,
+            failure: failure,
             idleClosures: relay.closedConnections,
-            profileStore: store,
-            credentialStore: credentials
+            credentials: credentials
         )
     }
 
@@ -39,11 +39,11 @@ struct ConnectionLibraryTests {
         var renamed = shop
         renamed.name = "Ventas"
         try await library.save(renamed, password: "otra")
-        #expect(await store.profiles == [renamed])
+        #expect(await store.value == [renamed])
         #expect(try await library.password(for: shop.id) == "otra")
 
         await library.delete(shop.id)
-        #expect(await store.profiles.isEmpty)
+        #expect(await store.value == [])
         #expect(await credentials.password(for: shop.id) == nil)
     }
 
@@ -110,10 +110,10 @@ struct ConnectionLibraryTests {
         let library = makeLibrary(store: store)
         await library.load()
 
-        await #expect(throws: ProfileStoreError.self) {
+        await #expect(throws: ValueStoreError.self) {
             try await library.save(shop, password: "")
         }
         #expect(library.errorMessage != nil)
-        #expect(await store.profiles == [blog])
+        #expect(await store.value == [blog])
     }
 }

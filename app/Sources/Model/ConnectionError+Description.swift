@@ -5,6 +5,8 @@ extension ConnectionError: LocalizedError {
         switch self {
         case .Timeout(let seconds):
             "El servidor no respondió en \(seconds) segundos."
+        case .Cancelled:
+            "Consulta cancelada."
         case .ReadOnly:
             "Esta conexión es de solo lectura. Puedes cambiarlo al editarla."
         case .NotConnected:

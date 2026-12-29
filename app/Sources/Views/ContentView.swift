@@ -24,10 +24,11 @@ struct ContentView: View {
         } detail: {
             detail
         }
+        .afterPause(in: library.history.entries) { await library.saveHistory() }
         .sheet(item: $editedProfile) { ConnectionForm(profile: $0) }
         .confirmationDialog(
             "¿Borrar «\(profileToDelete?.name ?? "")»?",
-            isPresented: isPresent($profileToDelete),
+            isPresented: $profileToDelete.isPresent(),
             presenting: profileToDelete
         ) { profile in
             Button("Borrar", role: .destructive) {
@@ -38,7 +39,7 @@ struct ContentView: View {
         }
         .alert(
             "Algo salió mal",
-            isPresented: isPresent(Bindable(library).errorMessage),
+            isPresented: Bindable(library).errorMessage.isPresent(),
             presenting: library.errorMessage
         ) { _ in
             Button("Aceptar") {}
@@ -62,12 +63,5 @@ struct ContentView: View {
                 description: Text("Elige una conexión del árbol o crea una nueva con ⌘N.")
             )
         }
-    }
-
-    private func isPresent<Value: Sendable>(_ item: Binding<Value?>) -> Binding<Bool> {
-        Binding(
-            get: { item.wrappedValue != nil },
-            set: { if !$0 { item.wrappedValue = nil } }
-        )
     }
 }

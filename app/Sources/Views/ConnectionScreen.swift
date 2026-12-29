@@ -21,7 +21,7 @@ struct ConnectionScreen: View {
             }
             switch tab {
             case .data:
-                QueryView(profile: profile, workspace: library.workspace(for: profile))
+                WorkspaceView(workspace: library.workspace(for: profile))
             case .connection:
                 ConnectionDetail(profile: profile)
             }

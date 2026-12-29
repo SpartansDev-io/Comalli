@@ -4,6 +4,7 @@ use crate::config::ConnectionConfig;
 use crate::driver::create_driver;
 use crate::error::Result;
 use crate::query::{QueryPage, QueryRequest};
+use crate::schema::TableInfo;
 use crate::session::{ServerInfo, SessionRegistry, disconnect, handshake};
 
 /// Avisa a la app de los cierres que ella no pidió.
@@ -41,6 +42,15 @@ impl ConnectionManager {
 
     pub async fn list_targets(&self, id: String) -> Result<Vec<String>> {
         self.registry.list_targets(&id).await
+    }
+
+    pub async fn describe(&self, id: String, target: Option<String>) -> Result<Vec<TableInfo>> {
+        self.registry.describe(&id, target).await
+    }
+
+    /// `query_id` es el `id` del `QueryRequest`. Si ya terminó, no hace nada.
+    pub fn cancel_query(&self, query_id: String) {
+        self.registry.cancel(&query_id);
     }
 
     pub async fn query(&self, id: String, request: QueryRequest) -> Result<QueryPage> {

@@ -21,23 +21,27 @@ final class ConnectionLibrary {
     var errorMessage: String?
 
     private var statuses: [UUID: ConnectionStatus] = [:]
-    // La vista crea cada espacio al mostrarlo; observarlo la redibujaría sin fin.
-    @ObservationIgnored private var workspaces: [UUID: QueryWorkspace] = [:]
+    let history: QueryHistory
+    private let workspaces: WorkspaceRegistry
     private let manager: any ConnectionManagerProtocol
     private let idleClosures: AsyncStream<String>
-    private let profileStore: any ProfileStore
+    private let profileStore: any ValueStore<[ConnectionProfile]>
     private let credentialStore: any CredentialStore
 
     init(
         manager: any ConnectionManagerProtocol,
         idleClosures: AsyncStream<String>,
-        profileStore: any ProfileStore,
-        credentialStore: any CredentialStore
+        profileStore: any ValueStore<[ConnectionProfile]>,
+        credentialStore: any CredentialStore,
+        workspaces: WorkspaceRegistry,
+        history: QueryHistory
     ) {
         self.manager = manager
         self.idleClosures = idleClosures
         self.profileStore = profileStore
         self.credentialStore = credentialStore
+        self.workspaces = workspaces
+        self.history = history
     }
 
     func groups(matching search: String = "") -> [ProjectGroup] {
@@ -58,11 +62,8 @@ final class ConnectionLibrary {
         statuses[id] ?? .inactive
     }
 
-    func workspace(for profile: ConnectionProfile) -> QueryWorkspace {
-        if let workspace = workspaces[profile.id] { return workspace }
-        let workspace = QueryWorkspace(profile: profile, library: self)
-        workspaces[profile.id] = workspace
-        return workspace
+    func workspace(for profile: ConnectionProfile) -> Workspace {
+        workspaces.workspace(for: profile, library: self)
     }
 }
 
@@ -71,10 +72,21 @@ final class ConnectionLibrary {
 extension ConnectionLibrary {
     func load() async {
         guard !isLoaded else { return }
+        // Antes que las conexiones: al mostrarlas ya deben estar sus pestañas.
+        await reportingErrors { try await workspaces.load() }
+        await reportingErrors { try await history.load() }
         await reportingErrors {
-            profiles = try await profileStore.load()
+            profiles = try await profileStore.load() ?? []
             isLoaded = true
         }
+    }
+
+    func saveWorkspaces() async {
+        await reportingErrors { try await workspaces.save() }
+    }
+
+    func saveHistory() async {
+        await reportingErrors { try await history.save() }
     }
 
     func password(for id: UUID) async throws -> String {
@@ -86,7 +98,7 @@ extension ConnectionLibrary {
         updated.append(profile)
         try await credentialStore.setPassword(password.nilIfEmpty, for: profile.id)
         try await replaceProfiles(with: updated)
-        workspaces[profile.id] = nil
+        workspaces.update(profile)
         await disconnect(profile.id)
     }
 
@@ -102,15 +114,16 @@ extension ConnectionLibrary {
     func delete(_ id: UUID) async {
         await reportingErrors {
             try await replaceProfiles(with: profiles.filter { $0.id != id })
-            workspaces[id] = nil
             await disconnect(id)
             try await credentialStore.setPassword(nil, for: id)
+            history.removeAll(of: id)
+            try await workspaces.remove(id)
         }
     }
 
     private func replaceProfiles(with updated: [ConnectionProfile]) async throws {
         // Guardar sin haber leído el archivo borraría lo que contiene.
-        guard isLoaded else { throw ProfileStoreError.notLoaded }
+        guard isLoaded else { throw ValueStoreError.notLoaded }
         try await profileStore.save(updated)
         profiles = updated
     }
@@ -157,6 +170,16 @@ extension ConnectionLibrary {
         try await withConnection(to: profile) {
             try await manager.listTargets(id: profile.id.uuidString)
         }
+    }
+
+    func describe(_ target: String, on profile: ConnectionProfile) async throws -> [TableInfo] {
+        try await withConnection(to: profile) {
+            try await manager.describe(id: profile.id.uuidString, target: target)
+        }
+    }
+
+    func cancelQuery(id: String) {
+        manager.cancelQuery(queryId: id)
     }
 
     func query(_ request: QueryRequest, on profile: ConnectionProfile) async throws -> QueryPage {

@@ -1,71 +1,102 @@
 import SwiftUI
 
 struct QueryView: View {
-    @Environment(ConnectionLibrary.self) private var library
-    let profile: ConnectionProfile
-    @Bindable var workspace: QueryWorkspace
+    let workspace: Workspace
+    @Bindable var tab: QueryTab
+    @State private var showsHistory = false
 
     var body: some View {
         VSplitView {
             VStack(spacing: 0) {
                 controls
-                CodeEditor(text: $workspace.text)
+                CodeEditor(
+                    text: $tab.text,
+                    highlightsSyntax: engine != .redis,
+                    selectionChanged: { tab.selection = $0 },
+                    completions: completions
+                )
             }
             .frame(minHeight: 160)
             VStack(spacing: 0) {
                 results.frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
-                PageBar(workspace: workspace)
+                PageBar(tab: tab)
             }
             .frame(minHeight: 140)
             .layoutPriority(1)
         }
-        .task(id: library.status(of: profile.id).isConnected) {
-            if library.status(of: profile.id).isConnected {
-                await workspace.loadTargets()
+        .confirmationDialog(
+            "¿Ejecutar esta sentencia?",
+            isPresented: $tab.unconfirmed.isPresent(),
+            presenting: tab.unconfirmed
+        ) { query in
+            Button("Ejecutar de todos modos", role: .destructive) {
+                Task { await tab.execute(query.text) }
             }
+        } message: { query in
+            Text("\(query.warning)\n\n\(query.text.prefix(300))")
         }
     }
 
+    private var engine: DatabaseEngine { workspace.profile.engine }
+
     private var controls: some View {
         HStack {
-            Text(profile.engine.queryLabel).foregroundStyle(.secondary)
+            Text(engine.queryLabel).foregroundStyle(.secondary)
             if !workspace.targets.isEmpty {
-                Picker("Consultar en", selection: $workspace.target) {
+                Picker("Consultar en", selection: $tab.target) {
                     ForEach(workspace.targets, id: \.self) { Text($0).tag(Optional($0)) }
                 }
                 .labelsHidden()
                 .fixedSize()
             }
             Spacer()
-            if workspace.isRunning {
+            Button("Historial", systemImage: "clock") { showsHistory = true }
+                .keyboardShortcut("y")
+                .help("Historial y favoritas (⌘Y)")
+                .popover(isPresented: $showsHistory) {
+                    HistoryPanel(workspace: workspace) { showsHistory = false }
+                }
+            if tab.isRunning {
                 ProgressView().controlSize(.small)
+                Button("Cancelar", systemImage: "stop.fill") { tab.cancel() }
+                    .keyboardShortcut(".")
+                    .help("Cancelar (⌘.)")
+            } else {
+                Button("Ejecutar", systemImage: "play.fill") {
+                    Task { await tab.run() }
+                }
+                .keyboardShortcut(.return)
+                .help("Ejecutar la selección o la sentencia del cursor (⌘↩)")
             }
-            Button("Ejecutar", systemImage: "play.fill") {
-                Task { await workspace.run() }
-            }
-            .keyboardShortcut(.return)
-            .disabled(workspace.isRunning)
-            .help("Ejecutar (⌘↩)")
         }
         .padding(8)
     }
 
+    private func completions(in text: String, at location: Int, isManual: Bool) -> CompletionList? {
+        CompletionEngine(tables: workspace.tables(for: tab), engine: engine)
+            .completions(in: text, at: location, isManual: isManual)
+    }
+
+    private var errorMessage: String? {
+        tab.errorMessage ?? (tab.page == nil ? workspace.errorMessage : nil)
+    }
+
     @ViewBuilder private var results: some View {
-        if let errorMessage = workspace.errorMessage {
+        if let errorMessage {
             ContentUnavailableView {
                 Label("No se pudo ejecutar", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(errorMessage).textSelection(.enabled)
             }
-        } else if let affectedRows = workspace.page?.affectedRows {
+        } else if let affectedRows = tab.page?.affectedRows {
             ContentUnavailableView(
                 "Listo",
                 systemImage: "checkmark.circle",
                 description: Text("Filas afectadas: \(affectedRows)")
             )
-        } else if let page = workspace.page {
-            ResultGrid(page: page, revision: workspace.revision)
+        } else if let page = tab.page {
+            ResultGrid(page: page, revision: tab.revision)
         } else {
             ContentUnavailableView(
                 "Sin resultados todavía",
@@ -77,24 +108,24 @@ struct QueryView: View {
 }
 
 private struct PageBar: View {
-    let workspace: QueryWorkspace
+    let tab: QueryTab
 
     var body: some View {
         HStack {
-            if let page = workspace.page {
-                Text("Página \(workspace.pageNumber), \(page.rows.count) filas, \(formattedElapsed)")
+            if let page = tab.page {
+                Text("Página \(tab.pageNumber), \(page.rows.count) filas, \(formattedElapsed)")
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
             Spacer()
             Button("Página anterior", systemImage: "chevron.left") {
-                Task { await workspace.showPreviousPage() }
+                Task { await tab.showPreviousPage() }
             }
-            .disabled(workspace.isRunning || !workspace.hasPreviousPage)
+            .disabled(tab.isRunning || !tab.hasPreviousPage)
             Button("Página siguiente", systemImage: "chevron.right") {
-                Task { await workspace.showNextPage() }
+                Task { await tab.showNextPage() }
             }
-            .disabled(workspace.isRunning || !workspace.hasNextPage)
+            .disabled(tab.isRunning || !tab.hasNextPage)
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
@@ -103,6 +134,6 @@ private struct PageBar: View {
     }
 
     private var formattedElapsed: String {
-        workspace.elapsed.formatted(.units(allowed: [.seconds, .milliseconds], width: .narrow))
+        tab.elapsed.formatted(.units(allowed: [.seconds, .milliseconds], width: .narrow))
     }
 }

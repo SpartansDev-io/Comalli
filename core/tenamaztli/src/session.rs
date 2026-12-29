@@ -2,12 +2,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use tokio::sync::oneshot;
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use crate::driver::{CONNECT_TIMEOUT, DatabaseDriver, IDLE_TIMEOUT, QUERY_TIMEOUT};
 use crate::error::{ConnectionError, Result};
 use crate::query::{QueryPage, QueryRequest};
+use crate::schema::TableInfo;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ServerInfo {
@@ -27,6 +29,8 @@ struct Session {
 /// `IDLE_TIMEOUT` sin uso.
 pub struct SessionRegistry {
     sessions: Mutex<HashMap<String, Session>>,
+    /// Consultas en curso; soltar o usar el emisor las cancela.
+    running: Mutex<HashMap<String, oneshot::Sender<()>>>,
     on_idle_close: IdleCallback,
 }
 
@@ -34,6 +38,7 @@ impl SessionRegistry {
     pub fn new(on_idle_close: IdleCallback) -> Arc<Self> {
         Arc::new(Self {
             sessions: Mutex::new(HashMap::new()),
+            running: Mutex::new(HashMap::new()),
             on_idle_close,
         })
     }
@@ -50,7 +55,7 @@ impl SessionRegistry {
             last_used: Instant::now(),
             idle_watcher: watcher.abort_handle(),
         };
-        let replaced = self.lock().insert(id, session);
+        let replaced = lock(&self.sessions).insert(id, session);
         close(replaced).await;
         Ok(info)
     }
@@ -69,9 +74,25 @@ impl SessionRegistry {
         with_deadline(QUERY_TIMEOUT, driver.list_targets()).await
     }
 
+    pub async fn describe(&self, id: &str, target: Option<String>) -> Result<Vec<TableInfo>> {
+        let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
+        with_deadline(QUERY_TIMEOUT, driver.describe(target)).await
+    }
+
+    pub fn cancel(&self, query_id: &str) {
+        drop(lock(&self.running).remove(query_id));
+    }
+
     pub async fn query(&self, id: &str, request: QueryRequest) -> Result<QueryPage> {
         let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
-        let outcome = with_deadline(QUERY_TIMEOUT, driver.query(request)).await;
+        let query_id = request.id.clone();
+        let (cancel, cancelled) = oneshot::channel();
+        lock(&self.running).insert(query_id.clone(), cancel);
+        let outcome = tokio::select! {
+            outcome = with_deadline(QUERY_TIMEOUT, driver.query(request)) => outcome,
+            _ = cancelled => Err(ConnectionError::Cancelled),
+        };
+        lock(&self.running).remove(&query_id);
         if matches!(outcome, Err(ConnectionError::Unreachable { .. })) {
             self.close(id).await;
         }
@@ -79,13 +100,13 @@ impl SessionRegistry {
     }
 
     pub async fn close(&self, id: &str) {
-        let session = self.lock().remove(id);
+        let session = lock(&self.sessions).remove(id);
         close(session).await;
     }
 
     // No pasa por `close`: abortaría la misma tarea que lo está ejecutando.
     async fn close_idle(&self, id: String) {
-        let session = self.lock().remove(&id);
+        let session = lock(&self.sessions).remove(&id);
         if let Some(session) = session {
             disconnect(session.driver.as_ref()).await;
             (self.on_idle_close)(id);
@@ -93,22 +114,22 @@ impl SessionRegistry {
     }
 
     fn touch(&self, id: &str) -> Option<Arc<dyn DatabaseDriver>> {
-        let mut sessions = self.lock();
+        let mut sessions = lock(&self.sessions);
         let session = sessions.get_mut(id)?;
         session.last_used = Instant::now();
         Some(Arc::clone(&session.driver))
     }
 
     fn idle_deadline(&self, id: &str) -> Option<Instant> {
-        let sessions = self.lock();
+        let sessions = lock(&self.sessions);
         sessions
             .get(id)
             .map(|session| session.last_used + IDLE_TIMEOUT)
     }
+}
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, Session>> {
-        self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
-    }
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Abre el driver, mide su latencia y lee la versión. Si algo falla, no deja
@@ -211,7 +232,14 @@ mod tests {
             Ok(Vec::new())
         }
 
-        async fn query(&self, _request: QueryRequest) -> Result<QueryPage> {
+        async fn describe(&self, _target: Option<String>) -> Result<Vec<TableInfo>> {
+            Ok(Vec::new())
+        }
+
+        async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
+            if request.text == "lenta" {
+                pending::<()>().await;
+            }
             Err(ConnectionError::Unreachable {
                 detail: "socket roto".into(),
             })
@@ -305,6 +333,26 @@ mod tests {
 
         assert_eq!(driver.disconnects(), 1);
         assert_eq!(registry.ping("a").await, Err(ConnectionError::NotConnected));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelling_stops_the_query_but_keeps_the_session() {
+        let (registry, _) = registry_with_log();
+        let driver = Arc::new(FakeDriver::default());
+        registry.open("a".into(), driver.clone()).await.unwrap();
+        let request = QueryRequest {
+            id: "q1".into(),
+            text: "lenta".into(),
+            ..Default::default()
+        };
+
+        let (outcome, ()) = tokio::join!(registry.query("a", request), async {
+            sleep(Duration::from_secs(1)).await;
+            registry.cancel("q1");
+        });
+
+        assert_eq!(outcome, Err(ConnectionError::Cancelled));
+        assert!(registry.ping("a").await.is_ok());
     }
 
     #[tokio::test(start_paused = true)]

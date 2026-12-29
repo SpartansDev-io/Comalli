@@ -11,6 +11,7 @@ use super::{CONNECT_TIMEOUT, DatabaseDriver, PAGE_SIZE};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
 use crate::query::{QueryPage, QueryRequest};
+use crate::schema::TableInfo;
 
 const FIRST_CURSOR: &str = "0";
 /// Un patrón con pocas coincidencias devuelve muchos lotes vacíos; este tope
@@ -108,6 +109,10 @@ impl DatabaseDriver for RedisDriver {
 
     /// La base se elige en la configuración de la conexión.
     async fn list_targets(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    async fn describe(&self, _target: Option<String>) -> Result<Vec<TableInfo>> {
         Ok(Vec::new())
     }
 

@@ -38,6 +38,13 @@ final class FakeManager: ConnectionManagerProtocol {
         )
     }
 
+    func describe(id: String, target: String?) async throws -> [TableInfo] {
+        _ = try respond()
+        return [.orders]
+    }
+
+    func cancelQuery(queryId: String) {}
+
     func disconnect(id: String) async {}
 
     private func respond() throws -> ServerInfo {
@@ -46,22 +53,53 @@ final class FakeManager: ConnectionManagerProtocol {
     }
 }
 
-actor MemoryProfileStore: ProfileStore {
-    private(set) var profiles: [ConnectionProfile]
+extension TableInfo {
+    static let orders = TableInfo(
+        name: "pedidos",
+        columns: ["id", "cliente", "total"].map {
+            ColumnInfo(name: $0, dataType: "int", isPrimaryKey: $0 == "id", isNullable: false)
+        }
+    )
+}
+
+actor MemoryStore<Value: Codable & Sendable>: ValueStore {
+    private(set) var value: Value?
     private let loadFails: Bool
 
-    init(_ profiles: [ConnectionProfile] = [], loadFails: Bool = false) {
-        self.profiles = profiles
+    init(_ value: Value? = nil, loadFails: Bool = false) {
+        self.value = value
         self.loadFails = loadFails
     }
 
-    func load() throws -> [ConnectionProfile] {
+    func load() throws -> Value? {
         if loadFails { throw CocoaError(.fileReadCorruptFile) }
-        return profiles
+        return value
     }
 
-    func save(_ profiles: [ConnectionProfile]) {
-        self.profiles = profiles
+    func save(_ value: Value) {
+        self.value = value
+    }
+}
+
+typealias MemoryProfileStore = MemoryStore<[ConnectionProfile]>
+
+extension ConnectionLibrary {
+    static func fake(
+        profiles: MemoryProfileStore,
+        failure: ConnectionError? = nil,
+        idleClosures: AsyncStream<String> = AsyncStream { $0.finish() },
+        credentials: MemoryCredentialStore = MemoryCredentialStore(),
+        tabs: MemoryStore<WorkspaceRegistry.Saved> = MemoryStore(),
+        history: MemoryStore<[HistoryEntry]> = MemoryStore()
+    ) -> ConnectionLibrary {
+        ConnectionLibrary(
+            manager: FakeManager(failure: failure),
+            idleClosures: idleClosures,
+            profileStore: profiles,
+            credentialStore: credentials,
+            workspaces: WorkspaceRegistry(store: tabs),
+            history: QueryHistory(store: history)
+        )
     }
 }
 

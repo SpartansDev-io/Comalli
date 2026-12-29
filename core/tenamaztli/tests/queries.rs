@@ -49,6 +49,7 @@ impl Session {
 
     async fn page(&self, text: &str, cursor: Option<String>) -> Result<QueryPage, ConnectionError> {
         let request = QueryRequest {
+            id: text.into(),
             text: text.into(),
             target: self.target.clone(),
             cursor,
@@ -191,6 +192,59 @@ async fn mysql_lists_databases_and_paginates_listings() {
     assert_ne!(first.rows[0], second.rows[0]);
 }
 
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_cancelling_stops_the_query_in_the_server() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+    let slow = "SELECT SLEEP(20) AS comalli_lenta";
+    let start = std::time::Instant::now();
+
+    let (outcome, ()) = tokio::join!(session.run(slow), async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        session.manager.cancel_query(slow.into());
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let running = session
+        .run("SELECT info FROM information_schema.processlist WHERE info LIKE '%SLEEP(20)%' AND id <> CONNECTION_ID()")
+        .await
+        .unwrap();
+
+    assert_eq!(outcome, Err(ConnectionError::Cancelled));
+    assert!(running.rows.is_empty(), "{running:?}");
+    assert!(start.elapsed().as_secs() < 5);
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_describes_tables_with_their_columns() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+    session.run("DROP TABLE IF EXISTS descrita").await.unwrap();
+    session
+        .run("CREATE TABLE descrita (id INT PRIMARY KEY, nota VARCHAR(20))")
+        .await
+        .unwrap();
+
+    let tables = session
+        .manager
+        .describe(ID.into(), session.target.clone())
+        .await
+        .unwrap();
+
+    let table = tables
+        .iter()
+        .find(|table| table.name == "descrita")
+        .unwrap();
+    let columns: Vec<_> = table
+        .columns
+        .iter()
+        .map(|c| (c.name.as_str(), c.data_type.as_str(), c.is_primary_key))
+        .collect();
+    assert_eq!(
+        columns,
+        [("id", "int", true), ("nota", "varchar(20)", false)]
+    );
+}
+
 async fn seed_mongo() -> mongodb::error::Result<()> {
     let uri = format!("mongodb://root:{PASSWORD}@127.0.0.1:37017");
     let client = mongodb::Client::with_uri_str(uri).await?;
@@ -211,6 +265,8 @@ async fn mongo_filters_and_paginates_a_collection() {
     let session = Session::open(Engine::MongoDb, true).await.unwrap();
 
     let targets = session.manager.list_targets(ID.into()).await.unwrap();
+    let fields = session.manager.describe(ID.into(), session.target.clone());
+    let fields = fields.await.unwrap();
     let first = session.run(r#"{"pagado": true}"#).await.unwrap();
     let second = session
         .page(r#"{"pagado": true}"#, first.next_cursor)
@@ -219,6 +275,7 @@ async fn mongo_filters_and_paginates_a_collection() {
     let invalid = session.run("{pagado: true}").await;
 
     assert!(targets.contains(&"tienda.pedidos".into()));
+    assert_eq!(fields[0].columns.len(), 3);
     assert_eq!(first.columns, ["_id", "folio", "pagado"]);
     assert_eq!(first.rows[1][1..], [text("2"), text("true")]);
     assert_eq!((first.rows.len(), second.rows.len()), (200, 25));
