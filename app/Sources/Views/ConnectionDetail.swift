@@ -29,6 +29,9 @@ struct ConnectionDetail: View {
                 if let database = profile.database.nilIfEmpty {
                     LabeledContent(profile.engine.databaseFieldLabel, value: database)
                 }
+                if profile.ssh.isEnabled {
+                    LabeledContent("Túnel SSH", value: profile.ssh.host)
+                }
                 LabeledContent("TLS", value: profile.usesTLS ? "Sí" : "No")
                 LabeledContent("Solo lectura", value: profile.isReadOnly ? "Sí" : "No")
             }

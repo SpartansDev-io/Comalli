@@ -79,6 +79,22 @@ impl SessionRegistry {
         with_deadline(QUERY_TIMEOUT, driver.describe(target)).await
     }
 
+    pub async fn has_open_transaction(&self, id: &str) -> bool {
+        // Sin `touch`: preguntar no cuenta como actividad.
+        let driver = lock(&self.sessions)
+            .get(id)
+            .map(|session| Arc::clone(&session.driver));
+        match driver {
+            Some(driver) => driver.has_open_transaction().await,
+            None => false,
+        }
+    }
+
+    pub async fn end_transaction(&self, id: &str, commit: bool) -> Result<()> {
+        let driver = self.touch(id).ok_or(ConnectionError::TransactionLost)?;
+        with_deadline(QUERY_TIMEOUT, driver.end_transaction(commit)).await
+    }
+
     pub fn cancel(&self, query_id: &str) {
         drop(lock(&self.running).remove(query_id));
     }

@@ -16,7 +16,7 @@ struct ConnectionLibraryTests {
     ) -> ConnectionLibrary {
         .fake(
             profiles: store,
-            failure: failure,
+            manager: FakeManager(failure: failure),
             idleClosures: relay.closedConnections,
             credentials: credentials
         )
