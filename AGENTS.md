@@ -16,6 +16,7 @@ core/                 Workspace de Rust
 app/                  App SwiftUI (macOS 14+, Apple Silicon)
   project.yml         Definición de XcodeGen; el .xcodeproj no se versiona
   Sources/            Código de la app
+  Assets.xcassets/    Ícono de la app
   Tests/              Pruebas unitarias de la app
 scripts/              Empaquetado del XCFramework y de la app
 .github/workflows/    CI en Linux con cada push; release en macOS con tags v*
