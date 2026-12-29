@@ -22,6 +22,8 @@ final class SuggestionPanel: NSObject, NSTableViewDataSource, NSTableViewDelegat
     }
 
     func show(_ list: CompletionList, below anchor: NSRect, in window: NSWindow) {
+        // Crear el panel configura la tabla: debe ocurrir antes de recargarla.
+        let panel = panel
         self.list = list
         wasNavigated = false
         table.reloadData()
