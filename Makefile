@@ -3,7 +3,7 @@ XCODEBUILD := xcodebuild -quiet -project app/Comalli.xcodeproj -scheme Comalli \
 	-destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData
 
 .PHONY: lint lint-suppressions lint-rust lint-swift format
-.PHONY: test test-integration test-app xcframework project
+.PHONY: test test-integration test-app xcframework project app
 
 lint: lint-suppressions lint-rust lint-swift
 
@@ -36,3 +36,9 @@ project: xcframework
 
 test-app: project
 	$(XCODEBUILD) test
+
+app: project
+	$(XCODEBUILD) -configuration Release build
+	rm -rf build/Comalli.app
+	ditto build/DerivedData/Build/Products/Release/Comalli.app build/Comalli.app
+	codesign --verify --strict build/Comalli.app
