@@ -57,8 +57,12 @@ struct WorkspaceTests {
         let workspace = library.workspace(for: shop)
         let first = try #require(workspace.selectedTab)
 
+        #expect(!workspace.takeEditorFocus(for: first))
         workspace.toggleSplit()
         #expect(workspace.visibleTabs.count == 2)
+        #expect(!workspace.takeEditorFocus(for: first))
+        #expect(workspace.takeEditorFocus(for: workspace.tabs[1]))
+        #expect(!workspace.takeEditorFocus(for: workspace.tabs[1]))
         #expect(workspace.selectedTab?.id == workspace.tabs[1].id)
 
         workspace.selectedTabID = first.id

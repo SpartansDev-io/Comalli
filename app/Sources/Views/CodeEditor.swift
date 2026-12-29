@@ -10,6 +10,8 @@ struct CodeEditor: NSViewRepresentable {
     var isEditable = true
     let highlightsSyntax: Bool
     var focused: () -> Void = {}
+    /// Se consulta en cada actualización: dice si debe tomar el teclado.
+    var takesFocus: () -> Bool = { false }
     var selectionChanged: (NSRange) -> Void = { _ in }
     var completions: Completions = { _, _, _ in nil }
 
@@ -17,6 +19,9 @@ struct CodeEditor: NSViewRepresentable {
         let textView = FocusReportingTextView(frame: .zero)
         textView.focused = { [weak coordinator = context.coordinator] in
             coordinator?.editor.focused()
+        }
+        textView.attached = { [weak coordinator = context.coordinator] textView in
+            coordinator?.takeFocusIfNeeded(textView)
         }
         textView.delegate = context.coordinator
         textView.minSize = .zero
@@ -49,6 +54,7 @@ struct CodeEditor: NSViewRepresentable {
         if textView.string != text {
             show(text, in: textView)
         }
+        context.coordinator.takeFocusIfNeeded(textView)
     }
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
@@ -76,6 +82,14 @@ struct CodeEditor: NSViewRepresentable {
 
         init(editor: CodeEditor) {
             self.editor = editor
+        }
+
+        func takeFocusIfNeeded(_ textView: NSTextView) {
+            guard textView.window != nil, editor.takesFocus() else { return }
+            // Cambiar el foco avisa a la vista, que aún se está actualizando.
+            Task {
+                textView.window?.makeFirstResponder(textView)
+            }
         }
 
         func textView(
@@ -161,6 +175,12 @@ struct CodeEditor: NSViewRepresentable {
 
 final class FocusReportingTextView: NSTextView {
     var focused: (() -> Void)?
+    var attached: ((NSTextView) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        attached?(self)
+    }
 
     override func becomeFirstResponder() -> Bool {
         let isFocused = super.becomeFirstResponder()

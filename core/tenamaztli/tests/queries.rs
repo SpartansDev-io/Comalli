@@ -526,7 +526,7 @@ async fn mysql_reads_a_full_row_and_exports_every_page() {
     let mut stale = full_row(&page, 0, query.clone());
     stale.cells[0] = text("7");
     let outcome = session.manager.full_row(ID.into(), stale).await;
-    assert!(matches!(outcome, Err(ConnectionError::InvalidQuery { .. })));
+    assert_eq!(outcome, Err(ConnectionError::RowChanged));
 
     let path = std::env::temp_dir().join("comalli-exportacion.csv");
     let file = path.to_string_lossy().into_owned();

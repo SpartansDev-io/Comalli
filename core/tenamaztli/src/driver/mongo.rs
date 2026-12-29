@@ -13,7 +13,7 @@ use super::cell::text_cell;
 use super::slot::Slot;
 use super::{
     DatabaseDriver, EXPORT_LIMIT, EXPORT_TIMEOUT, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER,
-    PAGE_SIZE, QUERY_TIMEOUT, next_offset, parse_offset, row_changed,
+    PAGE_SIZE, QUERY_TIMEOUT, next_offset, parse_offset,
 };
 use crate::config::ConnectionConfig;
 use crate::csv::CsvFile;
@@ -213,7 +213,7 @@ impl DatabaseDriver for MongoDriver {
         let offset = parse_offset(request.query.cursor.as_deref())? + request.index as usize;
         let mut cursor = self.find(&request.query, offset, 1, QUERY_TIMEOUT).await?;
         if !cursor.advance().await? {
-            return Err(row_changed());
+            return Err(ConnectionError::RowChanged);
         }
         let document = cursor.deserialize_current()?;
         let cells = request.columns.iter().map(|column| {
@@ -221,7 +221,7 @@ impl DatabaseDriver for MongoDriver {
             Some(bson_cell(value.clone()))
         });
         if !cells.eq(request.cells) {
-            return Err(row_changed());
+            return Err(ConnectionError::RowChanged);
         }
         let json = Bson::Document(document).into_relaxed_extjson();
         Ok(format!("{json:#}"))

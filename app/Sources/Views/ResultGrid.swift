@@ -10,8 +10,8 @@ struct ResultGrid: NSViewRepresentable {
     let actions: Actions
 
     struct Actions {
-        let edit: (_ row: Int, _ column: Int) -> Void
-        /// Nada, si el motor no permite volver a leer la fila.
+        /// Nada, si el motor no permite la acción.
+        let edit: ((_ row: Int, _ column: Int) -> Void)?
         let showJSON: ((_ row: Int) -> Void)?
     }
 
@@ -95,7 +95,11 @@ struct ResultGrid: NSViewRepresentable {
 
         func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
             guard clickedCell != nil else { return false }
-            return menuItem.action != #selector(showClickedRow) || actions?.showJSON != nil
+            return switch menuItem.action {
+            case #selector(editClickedCell): actions?.edit != nil
+            case #selector(showClickedRow): actions?.showJSON != nil
+            default: true
+            }
         }
 
         @objc private func copyClickedCell() {
@@ -111,7 +115,7 @@ struct ResultGrid: NSViewRepresentable {
 
         @objc func editClickedCell() {
             guard let cell = clickedCell else { return }
-            actions?.edit(cell.row, cell.column)
+            actions?.edit?(cell.row, cell.column)
         }
 
         private var clickedCell: (row: Int, column: Int)? {

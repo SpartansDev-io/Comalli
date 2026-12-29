@@ -17,6 +17,7 @@ struct QueryView: View {
                     text: $tab.text,
                     highlightsSyntax: engine != .redis,
                     focused: { workspace.selectedTabID = tab.id },
+                    takesFocus: { workspace.takeEditorFocus(for: tab) },
                     selectionChanged: { tab.selection = $0 },
                     completions: completions
                 )
@@ -142,9 +143,9 @@ struct QueryView: View {
                 revision: tab.revision,
                 position: tab.position,
                 actions: ResultGrid.Actions(
-                    edit: { row, column in
+                    edit: engine == .mysql ? { row, column in
                         reporting { editedCell = try await workspace.editableCell(in: page, row: row, column: column) }
-                    },
+                    } : nil,
                     showJSON: tab.canReadAgain ? { row in
                         reporting { shownRow = RowJSON(text: try await tab.rowJSON(at: row)) }
                     } : nil

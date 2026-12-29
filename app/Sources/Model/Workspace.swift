@@ -18,6 +18,8 @@ final class Workspace {
     /// Pestañas visibles: una, o dos con el panel dividido.
     private(set) var panes: [UUID] = []
     private var focusedPane = 0
+    /// El teclado debe pasar al editor de la pestaña recién elegida.
+    @ObservationIgnored private var needsEditorFocus = false
     private(set) var targets: [String] = []
     /// Tablas por base de datos. Se leen una vez y se olvidan si cambian.
     private(set) var schemas: [String: [TableInfo]] = [:]
@@ -37,6 +39,7 @@ final class Workspace {
         let saved = [saved?.selectedTabID, saved?.splitTabID].compactMap(\.self)
         let visible = saved.filter { id in tabs.contains { $0.id == id } }
         panes = visible.isEmpty ? [tabs[0].id] : visible
+        needsEditorFocus = false
     }
 
     /// La pestaña del panel con el foco. Elegir una que ya está visible solo mueve
@@ -44,7 +47,8 @@ final class Workspace {
     var selectedTabID: UUID? {
         get { panes.indices.contains(focusedPane) ? panes[focusedPane] : panes.first }
         set {
-            guard let newValue else { return }
+            guard let newValue, newValue != selectedTabID else { return }
+            needsEditorFocus = true
             if let pane = panes.firstIndex(of: newValue) {
                 focusedPane = pane
             } else if panes.isEmpty {
@@ -65,9 +69,18 @@ final class Workspace {
 
     var isSplit: Bool { panes.count > 1 }
 
+    /// Cierto una sola vez, para la pestaña que el usuario acaba de elegir. Al
+    /// mostrar otra conexión el foco se queda en el árbol.
+    func takeEditorFocus(for tab: QueryTab) -> Bool {
+        guard needsEditorFocus, selectedTabID == tab.id else { return false }
+        needsEditorFocus = false
+        return true
+    }
+
     /// Al dividir, el segundo panel muestra otra pestaña abierta o una nueva.
     func toggleSplit() {
         guard let selected = selectedTab else { return }
+        needsEditorFocus = true
         guard !isSplit else {
             panes = [selected.id]
             focusedPane = 0
@@ -117,6 +130,7 @@ final class Workspace {
         tabs.remove(at: index)
         guard panes.contains(tab.id) else { return }
         panes.removeAll { $0 == tab.id }
+        needsEditorFocus = true
         focusedPane = 0
         if panes.isEmpty {
             panes = [tabs[min(index, tabs.count - 1)].id]

@@ -8,6 +8,8 @@ pub enum ConnectionError {
     TransactionLost,
     #[error("no se pudo escribir el archivo: {detail}")]
     File { detail: String },
+    #[error("la fila cambió desde que se mostró")]
+    RowChanged,
     #[error("consulta cancelada")]
     Cancelled,
     #[error("la conexión es de solo lectura")]

@@ -16,7 +16,7 @@ use super::slot::Slot;
 use super::transaction::{TransactionSlot, TransactionTurn};
 use super::{
     CONNECT_TIMEOUT, DatabaseDriver, EXPORT_LIMIT, EXPORT_TIMEOUT, IDLE_TIMEOUT,
-    MAX_CONNECTIONS_PER_SERVER, PAGE_SIZE, QUERY_TIMEOUT, next_offset, parse_offset, row_changed,
+    MAX_CONNECTIONS_PER_SERVER, PAGE_SIZE, QUERY_TIMEOUT, next_offset, parse_offset,
 };
 use crate::config::ConnectionConfig;
 use crate::csv::CsvFile;
@@ -457,7 +457,7 @@ async fn fetch_row(
             break;
         }
     }
-    Err(row_changed())
+    Err(ConnectionError::RowChanged)
 }
 
 fn row_json(mut row: Row) -> serde_json::Value {

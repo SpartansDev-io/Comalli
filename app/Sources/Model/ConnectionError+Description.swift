@@ -11,6 +11,8 @@ extension ConnectionError: LocalizedError {
             "La transacción ya se había deshecho, así que no se guardó nada."
         case .File(let detail):
             "No se pudo escribir el archivo. \(detail)"
+        case .RowChanged:
+            "La fila cambió desde que se mostró. Ejecuta la consulta de nuevo."
         case .Cancelled:
             "Consulta cancelada."
         case .ReadOnly:

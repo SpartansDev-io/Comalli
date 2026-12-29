@@ -80,12 +80,6 @@ fn parse_offset(cursor: Option<&str>) -> Result<usize> {
     })
 }
 
-fn row_changed() -> ConnectionError {
-    ConnectionError::InvalidQuery {
-        detail: "los datos cambiaron; ejecuta la consulta de nuevo".into(),
-    }
-}
-
 fn unsupported() -> ConnectionError {
     ConnectionError::InvalidQuery {
         detail: "este motor no admite esa operación".into(),

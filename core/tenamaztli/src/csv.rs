@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use tokio::fs::{File, remove_file};
+use tokio::fs::{File, remove_file, rename};
 use tokio::io::{AsyncWriteExt, BufWriter};
 
 use crate::error::{ConnectionError, Result};
@@ -8,10 +8,11 @@ use crate::error::{ConnectionError, Result};
 /// Sin la marca, Excel lee mal los acentos.
 const UTF8_MARK: &str = "\u{feff}";
 
-/// Escribe fila por fila, así que la memoria no crece con el resultado. Si se
-/// suelta sin terminar, borra el archivo a medias.
+/// Escribe fila por fila, así que la memoria no crece con el resultado. Trabaja
+/// en un archivo parcial: hasta terminar no toca el que ya existiera.
 pub struct CsvFile {
     path: PathBuf,
+    partial: PathBuf,
     writer: BufWriter<File>,
     line: String,
     is_finished: bool,
@@ -19,9 +20,11 @@ pub struct CsvFile {
 
 impl CsvFile {
     pub async fn create(path: PathBuf, columns: &[String]) -> Result<Self> {
-        let file = File::create(&path).await.map_err(file_error)?;
+        let partial = path.with_added_extension("parcial");
+        let file = File::create(&partial).await.map_err(file_error)?;
         let mut csv = Self {
             path,
+            partial,
             writer: BufWriter::new(file),
             line: UTF8_MARK.into(),
             is_finished: false,
@@ -47,6 +50,9 @@ impl CsvFile {
 
     pub async fn finish(mut self) -> Result<()> {
         self.writer.flush().await.map_err(file_error)?;
+        rename(&self.partial, &self.path)
+            .await
+            .map_err(file_error)?;
         self.is_finished = true;
         Ok(())
     }
@@ -57,7 +63,7 @@ impl Drop for CsvFile {
         if !self.is_finished
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
-            let path = std::mem::take(&mut self.path);
+            let path = std::mem::take(&mut self.partial);
             runtime.spawn(remove_file(path));
         }
     }
@@ -83,6 +89,28 @@ fn file_error(error: std::io::Error) -> ConnectionError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_unfinished_export_keeps_the_previous_file() {
+        let path = std::env::temp_dir().join("comalli-previo.csv");
+        std::fs::write(&path, "previo").unwrap();
+
+        let abandoned = CsvFile::create(path.clone(), &["a".into()]).await.unwrap();
+        let partial = abandoned.partial.clone();
+        drop(abandoned);
+        let mut attempts = 0;
+        while partial.exists() && attempts < 100 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            attempts += 1;
+        }
+        assert!(!partial.exists());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "previo");
+
+        let finished = CsvFile::create(path.clone(), &["a".into()]).await.unwrap();
+        finished.finish().await.unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("a\r\n"));
+        std::fs::remove_file(&path).unwrap();
+    }
 
     #[test]
     fn quotes_only_what_needs_it_and_tells_null_from_empty() {
