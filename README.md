@@ -64,6 +64,9 @@ conecta.
 
 ## Instalar
 
+Para usar Comalli solo necesitas una Mac con Apple Silicon y macOS 14 o posterior.
+Docker, Xcode y Rust son únicamente para [compilarla](#desarrollo).
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/SpartansDev-io/Comalli/main/scripts/install.sh | sh
 ```
@@ -96,14 +99,55 @@ guardó, y solo así la versión vieja se las entrega a la nueva. Al actualizar 
 
 ## Desarrollo
 
-Requisitos: Xcode 26, [rustup](https://rustup.rs) y Docker, más:
+Prepara la Mac una sola vez, en este orden.
+
+1. [Homebrew](https://brew.sh), si no lo tienes:
+
+   ```sh
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   ```
+
+2. Xcode 26, desde la [App Store](https://apps.apple.com/app/xcode/id497799835) o con
+   `mas`. Después, actívalo y acepta su licencia:
+
+   ```sh
+   brew install mas && mas install 497799835
+   sudo xcode-select --switch /Applications/Xcode.app
+   sudo xcodebuild -license accept
+   sudo xcodebuild -runFirstLaunch
+   ```
+
+3. Rust, con [rustup](https://rustup.rs). La versión exacta, fijada en
+   `core/rust-toolchain.toml`, se instala sola al compilar:
+
+   ```sh
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   ```
+
+4. XcodeGen, que genera el proyecto de Xcode, y SwiftLint:
+
+   ```sh
+   brew install xcodegen swiftlint
+   ```
+
+5. Docker, solo para `make test-integration`. Ábrelo una vez para aceptar sus términos
+   y déjalo corriendo durante las pruebas:
+
+   ```sh
+   brew install --cask docker-desktop
+   open -a Docker
+   ```
+
+Abre una Terminal nueva para que reconozca `cargo`, descarga el código y compila:
 
 ```sh
-brew install xcodegen swiftlint
+git clone https://github.com/SpartansDev-io/Comalli.git
+cd Comalli
+make app
+open build/Comalli.app
 ```
 
-`rustup` instala por sí solo la versión de Rust fijada en
-`core/rust-toolchain.toml`.
+Los comandos disponibles:
 
 ```sh
 make lint              # rustfmt, Clippy y SwiftLint
