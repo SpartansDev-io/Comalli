@@ -21,6 +21,8 @@ final class ConnectionLibrary {
     private(set) var createdProjects: [String] = []
     private(set) var isLoaded = false
     var errorMessage: String?
+    /// El que se ve, al que se aplican los menús.
+    weak var visibleWorkspace: Workspace?
 
     private var statuses: [UUID: ConnectionStatus] = [:]
     let history: QueryHistory

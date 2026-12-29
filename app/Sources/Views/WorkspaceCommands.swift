@@ -1,13 +1,11 @@
 import SwiftUI
 
-extension FocusedValues {
-    @Entry var workspace: Workspace?
-}
-
 /// Menús con los atajos de la conexión que se ve.
 struct WorkspaceCommands: Commands {
-    @FocusedValue(\.workspace) private var workspace
+    let library: ConnectionLibrary
     @Environment(\.openWindow) private var openWindow
+
+    private var workspace: Workspace? { library.visibleWorkspace }
 
     var body: some Commands {
         CommandMenu("Consulta") {
@@ -61,8 +59,8 @@ struct WorkspaceCommands: Commands {
     }
 
     private func withTab(_ operation: @escaping @MainActor (QueryTab) async throws -> Void) {
-        guard let workspace, let tab = workspace.selectedTab else { return }
-        Task { await workspace.library?.reportingErrors { try await operation(tab) } }
+        guard let tab = workspace?.selectedTab else { return }
+        Task { await library.reportingErrors { try await operation(tab) } }
     }
 
     /// Lo recibe el editor que tenga el teclado.

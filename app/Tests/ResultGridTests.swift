@@ -209,6 +209,21 @@ struct ResultGridTests {
         #expect(table.indicatorImage(in: table.tableColumns[1]) != nil)
     }
 
+    @Test func theFindMenuOpensTheFilters() {
+        let table = CopyableTableView()
+        var keys: [GridKey] = []
+        table.keyAction = {
+            keys.append($0)
+            return true
+        }
+        let item = NSMenuItem(title: "", action: #selector(CopyableTableView.performFindPanelAction), keyEquivalent: "")
+
+        #expect(table.validateUserInterfaceItem(item))
+        table.performFindPanelAction(item)
+
+        #expect(keys == [.filter])
+    }
+
     @Test func commentsAndFormatsFromTheEditor() {
         let editor = FocusReportingTextView(frame: .zero)
         editor.dialect = { .mySql }

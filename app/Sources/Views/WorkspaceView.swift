@@ -39,7 +39,12 @@ struct WorkspaceView: View {
             }
         }
         .afterPause(in: workspace.snapshot) { await library.saveWorkspaces() }
+        .onAppear { library.visibleWorkspace = workspace }
         .onDisappear {
+            // Al cambiar de conexión, la nueva aparece antes de irse esta.
+            if library.visibleWorkspace === workspace {
+                library.visibleWorkspace = nil
+            }
             Task { await library.saveWorkspaces() }
         }
     }

@@ -18,7 +18,7 @@ struct ComalliApp: App {
         .commands {
             CommandGroup(replacing: .saveItem) {}
             TextEditingCommands()
-            WorkspaceCommands()
+            WorkspaceCommands(library: library)
             CommandGroup(replacing: .importExport) {
                 Button("Importar conexiones…") { ConnectionTransfer.importConnections(into: library) }
                 Button("Exportar conexiones…") { ConnectionTransfer.exportConnections(of: library) }

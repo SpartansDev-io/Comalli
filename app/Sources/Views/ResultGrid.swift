@@ -270,8 +270,14 @@ final class CopyableTableView: NSTableView {
         _ = keyAction?(.filter)
     }
 
+    /// La que envía el menú Buscar de SwiftUI.
+    @objc func performFindPanelAction(_ sender: Any?) {
+        performTextFinderAction(sender)
+    }
+
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        item.action == #selector(performTextFinderAction) || super.validateUserInterfaceItem(item)
+        [#selector(performTextFinderAction), #selector(performFindPanelAction)].contains(item.action)
+            || super.validateUserInterfaceItem(item)
     }
 
     @objc func copy(_ sender: Any?) {
