@@ -87,8 +87,14 @@ reemplazarla. No uses `--adopt`: brew registraría la versión nueva y dejaría 
 
 Comalli tiene un certificado propio y no está notarizada por Apple. Por eso, si la
 instalas con Homebrew o descargas `Comalli.zip` con el navegador, macOS la bloquea la
-primera vez: ve a **Ajustes del Sistema > Privacidad y seguridad** y pulsa **Abrir de
-todos modos**.
+primera vez. Dale permiso desde Terminal, solo a esta app:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Comalli.app
+```
+
+O ve a **Ajustes del Sistema > Privacidad y seguridad** y pulsa **Abrir de todos
+modos**. Con el comando de `curl` no hace falta.
 
 ## Actualizar
 
