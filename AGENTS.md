@@ -19,7 +19,8 @@ app/                  App SwiftUI (macOS 14+, Apple Silicon)
   Icon/               SVG originales del ícono (`icon-small` para 16 y 32 px)
   Assets.xcassets/    Ícono exportado a PNG
   Tests/              Pruebas unitarias de la app
-scripts/              Empaquetado del XCFramework y de la app
+scripts/              Empaquetado, firma e instalador por curl
+Casks/                Cask de Homebrew; release.yml le pone versión y checksum
 .github/workflows/    CI en Linux con cada push; release en macOS con tags v*
 ```
 
@@ -74,5 +75,7 @@ Antes de cada commit, `make lint` y `make test` deben pasar.
   (PostgreSQL) `READ ONLY`.
 - Actualizar nunca pierde conexiones: los campos nuevos de los archivos guardados
   son opcionales, y `StorageTests` lee los archivos de cada versión publicada.
+- Una actualización solo se instala si lleva el mismo certificado que la app y una
+  versión mayor. La llave privada nunca entra al repositorio.
 - Conexiones lazy, máximo 5 por servidor, timeout de 5 s y cierre tras 5 min de
   inactividad.

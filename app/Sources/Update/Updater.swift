@@ -35,7 +35,9 @@ final class Updater {
         return Updater(
             app: app,
             source: GitHubReleases(installedApp: app),
-            quit: { NSApp.terminate(nil) }
+            // Desde el ciclo de eventos: dentro de una tarea, `terminate` bloquearía la
+            // que tiene que responderle y la app no saldría nunca.
+            quit: { RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } }
         )
     }
 

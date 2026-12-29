@@ -40,8 +40,9 @@ password="$("$openssl" rand -hex 32)"
 "$openssl" pkcs12 -export -name "$name" -inkey "$folder/key.pem" -in "$folder/certificate.pem" \
     -out "$folder/certificate.p12" -passout "pass:$password"
 
-security import "$folder/certificate.p12" -k "$login_keychain" -P "$password" -T /usr/bin/codesign
 base64 <"$folder/certificate.p12" | gh secret set SIGNING_CERTIFICATE --repo "$repository"
 printf '%s' "$password" | gh secret set SIGNING_CERTIFICATE_PASSWORD --repo "$repository"
+# Al final: si falla la subida, el script se puede repetir.
+security import "$folder/certificate.p12" -k "$login_keychain" -P "$password" -T /usr/bin/codesign
 
 "$openssl" x509 -in "$folder/certificate.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :

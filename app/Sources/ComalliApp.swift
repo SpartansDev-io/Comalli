@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func finishUpdate() async {
         do {
-            try await updater.finishBeforeExit(passwords: library.passwordsWithoutPrompt)
+            try await updater.finishBeforeExit(passwords: library.savedPasswords)
         } catch {
             let alert = NSAlert()
             alert.messageText = "No se pudo actualizar Comalli"

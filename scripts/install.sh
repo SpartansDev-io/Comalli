@@ -62,7 +62,7 @@ main() {
     trap 'exit 1' HUP INT TERM
 
     download "$staging/Comalli.zip"
-    ditto -x -k "$staging/Comalli.zip" "$staging/new"
+    ditto -x -k "$staging/Comalli.zip" "$staging/new" || fail "La descarga está dañada."
     codesign --verify --deep --strict -R="$requirement" "$staging/new/Comalli.app" ||
         fail "La descarga no tiene la firma de Comalli. No se instaló nada."
     replace

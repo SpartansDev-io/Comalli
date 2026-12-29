@@ -20,4 +20,9 @@ cask "comalli" do
   app "Comalli.app"
 
   zap trash: "~/Library/Application Support/Comalli"
+
+  caveats <<~EOS
+    Comalli is not notarized by Apple. The first time, macOS blocks it: open
+    System Settings > Privacy & Security and click "Open Anyway".
+  EOS
 end
