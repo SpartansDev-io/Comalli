@@ -14,7 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Comprobar que el tag coincide con la versión de la app
-        run: grep -qx "    MARKETING_VERSION: ${GITHUB_REF_NAME#v}" app/project.yml
+        run: |
+          grep -qx "    MARKETING_VERSION: ${GITHUB_REF_NAME#v}" app/project.yml
       - run: brew install xcodegen
       - run: make test-app
       - run: make app
