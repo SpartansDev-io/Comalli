@@ -6,7 +6,7 @@ struct PaletteItems {
     let library: ConnectionLibrary
     let selectedID: UUID?
     let select: (UUID) -> Void
-    let createConnection: () -> Void
+    let createConnection: @MainActor @Sendable () -> Void
 
     func all() -> [PaletteItem] {
         let profile = library.profile(id: selectedID)
