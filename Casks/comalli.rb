@@ -1,7 +1,7 @@
 # `version` y `sha256` los actualiza release.yml al publicar.
 cask "comalli" do
-  version "0.0.2"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  version "0.0.3"
+  sha256 "7f0f15a1026fe4fb8d68426da3bbcd5e8d89a75c0c7377644e840c9e1f10910f"
 
   url "https://github.com/SpartansDev-io/Comalli/releases/download/v#{version}/Comalli.zip"
   name "Comalli"
