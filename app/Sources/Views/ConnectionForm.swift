@@ -13,6 +13,7 @@ struct ConnectionForm: View {
             Form {
                 identitySection
                 serverSection
+                TunnelSection(ssh: $profile.ssh)
                 Section {
                     ConnectionTestButton {
                         try await library.test(profile, password: password)
@@ -59,6 +60,9 @@ struct ConnectionForm: View {
                 .disabled(!isPasswordLoaded)
             TextField(profile.engine.databaseFieldLabel, text: $profile.database)
             Toggle("Usar TLS", isOn: $profile.usesTLS)
+            if profile.usesTLS {
+                FileField(label: "Autoridad propia (PEM)", path: $profile.caPath)
+            }
         }
     }
 

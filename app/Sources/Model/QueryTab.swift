@@ -23,6 +23,8 @@ final class QueryTab: Identifiable {
     private(set) var page: QueryPage?
     /// Cambia con cada página, para que la tabla sepa cuándo recargar.
     private(set) var revision = 0
+    /// Cambia al mostrar otras filas, pero no al recargar las mismas.
+    private(set) var position = 0
     private(set) var elapsed = Duration.zero
     private(set) var isRunning = false
     private(set) var errorMessage: String?
@@ -79,8 +81,29 @@ final class QueryTab: Identifiable {
             return fail(with: error)
         }
         executed = QueryRequest(id: "", text: query, target: target, cursor: nil)
-        await show(cursors: [nil])
+        if SQLText.needsReview(query, engine: workspace.profile.engine) {
+            await showForReview(in: workspace)
+        } else {
+            await show(cursors: [nil])
+        }
         workspace.didExecute(query, target: target)
+    }
+
+    /// Aplica el cambio de inmediato, salvo que ya hubiera una transacción abierta.
+    func apply(_ newValue: String?, to cell: EditableCell) async throws {
+        guard let workspace, !isRunning else { return }
+        let sql = cell.sql(settingTo: newValue)
+        let edit = QueryRequest(id: UUID().uuidString, text: sql, target: target, cursor: nil)
+        let (_, isNew) = try await workspace.inTransaction {
+            guard try await workspace.query(edit).affectedRows == 1 else {
+                throw CellEditError.rowNotUpdated
+            }
+        }
+        if isNew {
+            try await workspace.endTransaction(commit: true)
+        }
+        workspace.didExecute(sql, target: target)
+        await show(cursors: cursors)
     }
 
     func cancel() {
@@ -97,6 +120,21 @@ final class QueryTab: Identifiable {
         await show(cursors: cursors.dropLast())
     }
 
+    /// Deja la transacción abierta para que el usuario confirme o deshaga. Si no
+    /// cambió ninguna fila, no hay nada que decidir.
+    private func showForReview(in workspace: Workspace) async {
+        do {
+            let (_, isNew) = try await workspace.inTransaction {
+                await show(cursors: [nil])
+            }
+            if isNew && workspace.isInTransaction && (page?.affectedRows ?? 0) == 0 {
+                try await workspace.endTransaction(commit: false)
+            }
+        } catch {
+            fail(with: error)
+        }
+    }
+
     private func show(cursors requested: [String?]) async {
         guard let workspace, !isRunning else { return }
         isRunning = true
@@ -110,6 +148,9 @@ final class QueryTab: Identifiable {
         let start = ContinuousClock.now
         do {
             page = try await workspace.query(executed)
+            if requested != cursors || requested == [nil] {
+                position += 1
+            }
             cursors = requested
             errorMessage = nil
             revision += 1

@@ -25,6 +25,14 @@ enum SQLText {
     }
 }
 
+extension SQLText {
+    /// Un `UPDATE` o `DELETE` se ejecuta en una transacción para ver cuántas filas
+    /// cambia antes de confirmarlo.
+    static func needsReview(_ text: String, engine: DatabaseEngine) -> Bool {
+        engine == .mysql && [.changesRows, .missingWhere].contains(sqlRisk(text: text))
+    }
+}
+
 /// Sentencia que conviene confirmar antes de ejecutar.
 struct RiskyQuery: Equatable {
     let text: String
@@ -33,7 +41,7 @@ struct RiskyQuery: Equatable {
     init?(text: String, engine: DatabaseEngine) {
         guard engine == .mysql else { return nil }
         switch sqlRisk(text: text) {
-        case .none: return nil
+        case .none, .changesRows: return nil
         case .missingWhere: warning = "No tiene WHERE: afectará a todas las filas de la tabla."
         case .irreversible: warning = "Borra datos o estructura y no se puede deshacer."
         }

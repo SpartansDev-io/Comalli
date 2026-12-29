@@ -3,6 +3,7 @@ mod mongo;
 mod mysql;
 mod redis;
 mod slot;
+mod transaction;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,6 +13,7 @@ use async_trait::async_trait;
 use crate::config::{ConnectionConfig, Engine};
 use crate::error::{ConnectionError, Result};
 use crate::query::{QueryPage, QueryRequest};
+use crate::route::Route;
 use crate::schema::TableInfo;
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -35,14 +37,23 @@ pub trait DatabaseDriver: Send + Sync {
     async fn describe(&self, target: Option<String>) -> Result<Vec<TableInfo>>;
     /// Soltar el futuro cancela la consulta también en el servidor.
     async fn query(&self, request: QueryRequest) -> Result<QueryPage>;
+    /// Solo `MySQL` las admite.
+    async fn has_open_transaction(&self) -> bool {
+        false
+    }
+    /// Falla con `TransactionLost` si ya se había deshecho, por ejemplo por
+    /// inactividad.
+    async fn end_transaction(&self, _commit: bool) -> Result<()> {
+        Err(ConnectionError::TransactionLost)
+    }
     async fn disconnect(&self);
 }
 
-pub fn create_driver(config: ConnectionConfig) -> Arc<dyn DatabaseDriver> {
+pub fn create_driver(config: ConnectionConfig, route: Route) -> Arc<dyn DatabaseDriver> {
     match config.engine {
-        Engine::MySql => Arc::new(mysql::MySqlDriver::new(config)),
-        Engine::MongoDb => Arc::new(mongo::MongoDriver::new(config)),
-        Engine::Redis => Arc::new(redis::RedisDriver::new(config)),
+        Engine::MySql => Arc::new(mysql::MySqlDriver::new(config, route)),
+        Engine::MongoDb => Arc::new(mongo::MongoDriver::new(config, route)),
+        Engine::Redis => Arc::new(redis::RedisDriver::new(config, route)),
     }
 }
 

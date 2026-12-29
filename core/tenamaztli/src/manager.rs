@@ -4,6 +4,7 @@ use crate::config::ConnectionConfig;
 use crate::driver::create_driver;
 use crate::error::Result;
 use crate::query::{QueryPage, QueryRequest};
+use crate::route::Route;
 use crate::schema::TableInfo;
 use crate::session::{ServerInfo, SessionRegistry, disconnect, handshake};
 
@@ -31,7 +32,8 @@ impl ConnectionManager {
 
     /// Abre la conexión `id`, o la reemplaza si ya estaba abierta.
     pub async fn connect(&self, id: String, config: ConnectionConfig) -> Result<ServerInfo> {
-        self.registry.open(id, create_driver(config)).await
+        let route = Route::open(&config).await?;
+        self.registry.open(id, create_driver(config, route)).await
     }
 
     /// Devuelve la latencia en milisegundos. Si el servidor ya no responde,
@@ -57,13 +59,24 @@ impl ConnectionManager {
         self.registry.query(&id, request).await
     }
 
+    /// Un error o el paso del tiempo también pueden cerrar la transacción.
+    pub async fn has_open_transaction(&self, id: String) -> bool {
+        self.registry.has_open_transaction(&id).await
+    }
+
+    /// Confirma o deshace la transacción abierta.
+    pub async fn end_transaction(&self, id: String, commit: bool) -> Result<()> {
+        self.registry.end_transaction(&id, commit).await
+    }
+
     pub async fn disconnect(&self, id: String) {
         self.registry.close(&id).await;
     }
 
     /// Prueba una configuración sin guardarla ni dejar la conexión abierta.
     pub async fn test_connection(&self, config: ConnectionConfig) -> Result<ServerInfo> {
-        let driver = create_driver(config);
+        let route = Route::open(&config).await?;
+        let driver = create_driver(config, route);
         let info = handshake(driver.as_ref()).await?;
         disconnect(driver.as_ref()).await;
         Ok(info)

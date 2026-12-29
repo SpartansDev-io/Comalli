@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use redis::aio::MultiplexedConnection;
 use redis::{
     AsyncConnectionConfig, Client, ConnectionAddr, ErrorKind, InfoDict, IntoConnectionInfo,
-    RedisConnectionInfo, RedisError,
+    RedisConnectionInfo, RedisError, TlsCertificates,
 };
 
 use super::cell::bytes_cell;
@@ -11,6 +11,7 @@ use super::{CONNECT_TIMEOUT, DatabaseDriver, PAGE_SIZE};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
 use crate::query::{QueryPage, QueryRequest};
+use crate::route::Route;
 use crate::schema::TableInfo;
 
 const FIRST_CURSOR: &str = "0";
@@ -23,20 +24,22 @@ const NO_EXPIRATION: i64 = -1;
 /// Usa un solo socket: el cliente multiplexa todos los comandos sobre él.
 pub struct RedisDriver {
     config: ConnectionConfig,
+    route: Route,
     connection: Slot<MultiplexedConnection>,
 }
 
 impl RedisDriver {
-    pub fn new(config: ConnectionConfig) -> Self {
+    pub fn new(config: ConnectionConfig, route: Route) -> Self {
         Self {
             config,
+            route,
             connection: Slot::empty(),
         }
     }
 
     fn address(&self) -> ConnectionAddr {
-        let host = self.config.host.clone();
-        let port = self.config.port;
+        let host = self.route.host.clone();
+        let port = self.route.port;
         if self.config.use_tls {
             ConnectionAddr::TcpTls {
                 host,
@@ -72,7 +75,17 @@ impl RedisDriver {
             .address()
             .into_connection_info()?
             .set_redis_settings(settings);
-        Ok(Client::open(connection_info)?)
+        let Some(ca_path) = self.config.ca_path.as_ref().filter(|_| self.config.use_tls) else {
+            return Ok(Client::open(connection_info)?);
+        };
+        let root_cert = std::fs::read(ca_path).map_err(|error| ConnectionError::InvalidConfig {
+            detail: format!("no se pudo leer {ca_path}: {error}"),
+        })?;
+        let certificates = TlsCertificates {
+            client_tls: None,
+            root_cert: Some(root_cert),
+        };
+        Ok(Client::build_with_tls(connection_info, certificates)?)
     }
 }
 
@@ -127,7 +140,7 @@ impl DatabaseDriver for RedisDriver {
             columns: ["Key", "Tipo", "TTL", "Valor"].map(str::to_owned).to_vec(),
             rows,
             next_cursor,
-            affected_rows: None,
+            ..Default::default()
         })
     }
 

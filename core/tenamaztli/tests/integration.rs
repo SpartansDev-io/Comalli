@@ -37,9 +37,7 @@ fn config(engine: Engine) -> ConnectionConfig {
         port,
         username: username.map(str::to_owned),
         password: Some(PASSWORD.into()),
-        database: None,
-        use_tls: false,
-        read_only: false,
+        ..Default::default()
     }
 }
 

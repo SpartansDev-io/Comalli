@@ -2,6 +2,10 @@
 pub enum ConnectionError {
     #[error("el servidor no respondió en {seconds} s")]
     Timeout { seconds: u64 },
+    #[error("no se pudo abrir el túnel SSH: {detail}")]
+    Tunnel { detail: String },
+    #[error("la transacción ya no está abierta")]
+    TransactionLost,
     #[error("consulta cancelada")]
     Cancelled,
     #[error("la conexión es de solo lectura")]

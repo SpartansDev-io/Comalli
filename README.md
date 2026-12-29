@@ -10,6 +10,11 @@ Requiere macOS 14 o posterior y Apple Silicon.
   autocompletado del esquema, historial y consultas favoritas.
 - Confirmación antes de un `UPDATE` o `DELETE` sin `WHERE`, un `DROP` o un
   `TRUNCATE`.
+- Cada `UPDATE` o `DELETE` corre en una transacción: ves cuántas filas cambió y
+  decides si confirmar o deshacer. También puedes usar `BEGIN` y `COMMIT`.
+- Edición de celdas con doble clic, con el SQL a la vista antes de aplicarlo. La
+  consulta debe salir de una sola tabla e incluir su clave primaria.
+- Túnel SSH y autoridad TLS propia (archivo PEM).
 - Conexiones de producción marcadas en rojo y en solo lectura por defecto.
 
 | Atajo       | Qué hace                                                    |
@@ -69,7 +74,7 @@ Las reglas del proyecto y la estructura del repositorio están en
 Actualiza `MARKETING_VERSION` en `app/project.yml`, haz commit y crea el tag:
 
 ```sh
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.4.0 && git push origin v0.4.0
 ```
 
 GitHub Actions compila la app y publica el `.zip` en un Release. El build de
@@ -84,6 +89,12 @@ macOS corre solo con tags `v*`.
   pestañas.
 - Las celdas muestran hasta 2,000 caracteres.
 - MongoDB se conecta a un único host. No acepta URIs `mongodb+srv://`.
-- TLS valida contra autoridades públicas; no acepta certificados autofirmados.
+- Mientras una transacción está abierta, bloquea las filas que cambió. Se deshace
+  sola tras 2 min sin actividad, y también si se cancela una consulta. Las tablas
+  MyISAM no admiten transacciones: ahí el cambio es inmediato.
+- El túnel usa el `ssh` del sistema, con agente o una clave sin frase, y el
+  servidor ya debe estar en `known_hosts`. Dentro del túnel, TLS solo está
+  disponible en MySQL.
+- TLS siempre valida el certificado. Uno autofirmado necesita su autoridad.
 - El máximo de cinco conexiones por servidor se aplica a cada conexión guardada. Dos conexiones
   guardadas que apunten al mismo servidor suman las suyas.

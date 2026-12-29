@@ -17,6 +17,9 @@ final class Workspace {
     private(set) var targets: [String] = []
     /// Tablas por base de datos. Se leen una vez y se olvidan si cambian.
     private(set) var schemas: [String: [TableInfo]] = [:]
+    private(set) var isInTransaction = false
+    /// Cambia con cada consulta: la inactividad deshace la transacción.
+    private(set) var activity = 0
     var errorMessage: String?
     private weak var library: ConnectionLibrary?
 
@@ -106,7 +109,37 @@ extension Workspace {
 
     func query(_ request: QueryRequest) async throws -> QueryPage {
         guard let library else { throw ConnectionError.NotConnected }
-        return try await library.query(request, on: profile)
+        do {
+            let page = try await library.query(request, on: profile)
+            await didUseConnection()
+            return page
+        } catch {
+            await didUseConnection()
+            throw error
+        }
+    }
+
+    /// Un error, una cancelación o el tiempo pueden cerrar la transacción, así que
+    /// el estado siempre se le pregunta al núcleo.
+    func refreshTransaction() async {
+        guard profile.engine == .mysql, let library else { return }
+        isInTransaction = await library.hasOpenTransaction(profile)
+    }
+
+    func endTransaction(commit: Bool) async throws {
+        guard let library else { return }
+        do {
+            try await library.endTransaction(profile, commit: commit)
+            await refreshTransaction()
+        } catch {
+            await refreshTransaction()
+            throw error
+        }
+    }
+
+    private func didUseConnection() async {
+        await refreshTransaction()
+        activity += 1
     }
 
     func cancelQuery(id: String) {

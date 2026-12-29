@@ -1,5 +1,25 @@
 import Foundation
 
+/// Servidor intermedio. Se autentica con el agente SSH o una clave sin frase.
+struct SSHSettings: Codable, Equatable, Sendable {
+    var isEnabled = false
+    var host = ""
+    /// Sin valor, decide `~/.ssh/config`.
+    var port: UInt16?
+    var username = ""
+    var keyPath = ""
+
+    var coreTunnel: SshTunnel? {
+        guard isEnabled else { return nil }
+        return SshTunnel(
+            host: host.trimmed,
+            port: port,
+            username: username.trimmed.nilIfEmpty,
+            keyPath: keyPath.nilIfEmpty
+        )
+    }
+}
+
 /// Datos de una conexión guardada. La contraseña vive aparte, en Keychain.
 struct ConnectionProfile: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
@@ -11,11 +31,15 @@ struct ConnectionProfile: Codable, Identifiable, Equatable, Sendable {
     var username = ""
     var database = ""
     var usesTLS = false
+    /// Autoridad propia, en formato PEM.
+    var caPath = ""
+    var ssh = SSHSettings()
     var isProduction = false
     var isReadOnly = false
 
     var isValid: Bool {
         !name.trimmed.isEmpty && !host.trimmed.isEmpty && port > 0
+            && (!ssh.isEnabled || !ssh.host.trimmed.isEmpty)
     }
 
     func coreConfig(password: String?) -> ConnectionConfig {
@@ -27,6 +51,8 @@ struct ConnectionProfile: Codable, Identifiable, Equatable, Sendable {
             password: password?.nilIfEmpty,
             database: database.trimmed.nilIfEmpty,
             useTls: usesTLS,
+            caPath: caPath.nilIfEmpty,
+            ssh: ssh.coreTunnel,
             readOnly: isReadOnly
         )
     }
@@ -39,7 +65,7 @@ struct ConnectionProfile: Codable, Identifiable, Equatable, Sendable {
 }
 
 extension ConnectionProfile {
-    /// Los archivos de la v0.1.0 no traen los campos de producción.
+    /// Los archivos de versiones anteriores no traen todos los campos.
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(UUID.self, forKey: .id)
@@ -53,6 +79,8 @@ extension ConnectionProfile {
         usesTLS = try values.decode(Bool.self, forKey: .usesTLS)
         isProduction = try values.decodeIfPresent(Bool.self, forKey: .isProduction) ?? false
         isReadOnly = try values.decodeIfPresent(Bool.self, forKey: .isReadOnly) ?? false
+        caPath = try values.decodeIfPresent(String.self, forKey: .caPath) ?? ""
+        ssh = try values.decodeIfPresent(SSHSettings.self, forKey: .ssh) ?? SSHSettings()
     }
 }
 
