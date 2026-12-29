@@ -64,22 +64,35 @@ conecta.
 
 ## Instalar
 
-1. Descarga `Comalli-vX.Y.Z.zip` desde
-   [Releases](https://github.com/SpartansDev-io/Comalli/releases) y descomprímelo.
-2. Mueve `Comalli.app` a Aplicaciones.
-3. Ábrela. macOS la bloqueará, porque tiene firma ad hoc y no está notarizada.
-4. Ve a **Ajustes del Sistema > Privacidad y seguridad**, baja hasta el aviso
-   sobre Comalli y pulsa **Abrir de todos modos**. Solo hace falta una vez por
-   versión descargada.
-
-Como alternativa a los pasos 3 y 4, quita la cuarentena desde Terminal:
-
 ```sh
-xattr -dr com.apple.quarantine /Applications/Comalli.app
+curl -fsSL https://raw.githubusercontent.com/SpartansDev-io/Comalli/main/scripts/install.sh | sh
 ```
 
-La firma ad hoc cambia en cada versión. Por eso, tras actualizar, macOS puede
-pedir permiso otra vez para leer de Keychain las contraseñas guardadas.
+Comprueba la firma de la descarga y deja Comalli en Aplicaciones. El mismo comando
+actualiza una copia existente sin tocar las conexiones guardadas.
+
+Con Homebrew:
+
+```sh
+brew tap spartansdev-io/comalli https://github.com/SpartansDev-io/Comalli
+brew install --cask spartansdev-io/comalli/comalli
+```
+
+Comalli tiene un certificado propio y no está notarizada por Apple. Por eso, si la
+instalas con Homebrew o descargas `Comalli.zip` con el navegador, macOS la bloquea la
+primera vez: ve a **Ajustes del Sistema > Privacidad y seguridad** y pulsa **Abrir de
+todos modos**.
+
+## Actualizar
+
+Cuando hay una versión nueva, aparece **Actualizar** al pie del árbol de conexiones.
+También puedes buscarla en **Comalli > Buscar actualizaciones…**. La app comprueba la
+firma, se reemplaza y se vuelve a abrir.
+
+Es la vía recomendada: macOS liga cada contraseña de Keychain a la versión que la
+guardó, y solo así la versión vieja se las entrega a la nueva. Al actualizar con
+`curl` o `brew upgrade`, macOS puede pedir permiso una vez por conexión; elige
+**Permitir siempre**. Las versiones 0.0.2 y anteriores no traen el botón.
 
 ## Desarrollo
 
@@ -105,14 +118,20 @@ Las reglas del proyecto y la estructura del repositorio están en
 
 ## Publicar una versión
 
-Actualiza `MARKETING_VERSION` en `app/project.yml` y `version` en `core/Cargo.toml`, haz commit y crea el tag:
+Actualiza `MARKETING_VERSION` en `app/project.yml` y `version` en `core/Cargo.toml`,
+haz commit y crea el tag:
 
 ```sh
-git tag v0.0.2 && git push origin v0.0.2
+git tag v0.0.3 && git push origin v0.0.3
 ```
 
-GitHub Actions compila la app y publica el `.zip` en un Release. El build de
-macOS corre solo con tags `v*`.
+GitHub Actions compila y firma la app, prueba el instalador, publica `Comalli.zip` en
+un Release y actualiza el cask en `main`. El build de macOS corre solo con tags `v*`.
+
+El certificado se creó una vez con `scripts/create-signing-certificate.sh` y vive en
+los secretos `SIGNING_CERTIFICATE` y `SIGNING_CERTIFICATE_PASSWORD`. Si se pierde, hay
+que crear otro, cambiar la huella en `scripts/install.sh` y reinstalar con `curl`: las
+copias instaladas no aceptan una firma distinta.
 
 ## Límites conocidos
 

@@ -118,6 +118,15 @@ extension ConnectionLibrary {
         try await credentialStore.password(for: id) ?? ""
     }
 
+    /// Omite las que no se puedan leer, por ejemplo si se niega el permiso.
+    func savedPasswords() async -> [UUID: String] {
+        var passwords: [UUID: String] = [:]
+        for id in profiles.map(\.id) {
+            passwords[id] = try? await credentialStore.password(for: id)
+        }
+        return passwords
+    }
+
     func save(_ profile: ConnectionProfile, password: String) async throws {
         var updated = profiles.filter { $0.id != profile.id }
         updated.append(profile)

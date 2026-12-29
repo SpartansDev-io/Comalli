@@ -1,22 +1,28 @@
 import SwiftUI
 
-@main
 struct ComalliApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
         let library = delegate.library
+        let updater = delegate.updater
         Window("Comalli", id: "main") {
             ContentView()
                 .background(CloseButtonQuits())
                 .environment(library)
+                .environment(updater)
                 .task { await library.load() }
                 .task { await library.observeIdleClosures() }
+                .task { await updater.checkPeriodically() }
         }
         .defaultSize(width: 900, height: 560)
         // Quita «Cerrar» del menú: cerraría la ventana sin preguntar.
         .commands {
             CommandGroup(replacing: .saveItem) {}
+            CommandGroup(after: .appInfo) {
+                Button("Buscar actualizaciones…") { Task { await updater.checkNow() } }
+                    .disabled(updater.state == .installing)
+            }
             TextEditingCommands()
             WorkspaceCommands(library: library)
             CommandGroup(replacing: .importExport) {
@@ -32,6 +38,7 @@ struct ComalliApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let library = ConnectionLibrary.live()
+    let updater = Updater.live()
 
     /// Las pestañas se guardan tras una pausa; salir antes perdería lo último.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -40,9 +47,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await library.saveHistory()
             let hasTransactions = await library.hasOpenTransactions()
             let isBlocked = hasTransactions || library.hasPendingEdits
-            sender.reply(toApplicationShouldTerminate: !isBlocked || confirmsLosingChanges())
+            let quits = !isBlocked || confirmsLosingChanges()
+            if quits {
+                await finishUpdate()
+            } else {
+                await updater.quitWasCancelled()
+            }
+            sender.reply(toApplicationShouldTerminate: quits)
         }
         return .terminateLater
+    }
+
+    private func finishUpdate() async {
+        do {
+            try await updater.finishBeforeExit(passwords: library.savedPasswords)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "No se pudo actualizar Comalli"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
     }
 
     private func confirmsLosingChanges() -> Bool {
