@@ -185,14 +185,14 @@ fn is_keyword(lexeme: &Lexeme) -> bool {
 }
 
 /// Convierte posiciones en bytes recorriendo el texto una sola vez.
-pub(super) struct Utf16Converter<'a> {
+pub struct Utf16Converter<'a> {
     text: &'a str,
     byte: usize,
     utf16: usize,
 }
 
 impl<'a> Utf16Converter<'a> {
-    pub(super) fn new(text: &'a str) -> Self {
+    pub fn new(text: &'a str) -> Self {
         Self {
             text,
             byte: 0,
@@ -201,7 +201,7 @@ impl<'a> Utf16Converter<'a> {
     }
 
     /// Los tramos deben pedirse en orden.
-    pub(super) fn span(&mut self, start: usize, end: usize, kind: SyntaxKind) -> TextSpan {
+    pub fn span(&mut self, start: usize, end: usize, kind: SyntaxKind) -> TextSpan {
         let start = self.advance_to(start);
         let end = self.advance_to(end);
         TextSpan {

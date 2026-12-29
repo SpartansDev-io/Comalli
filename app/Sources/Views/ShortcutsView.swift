@@ -52,6 +52,7 @@ struct ShortcutsView: View {
             "⇧⌘T": "Reabrir la última pestaña cerrada",
             "⇧⌘[ ⇧⌘]": "Pestaña anterior y siguiente",
             "⌘1 a ⌘9": "Ir a una pestaña",
+            "⇧⌘R": "Recargar las bases o los grupos de keys",
             "⌘D": "Dividir o unir el panel",
             "⌘N": "Nueva conexión",
             "⇧⌘N": "Nuevo proyecto"

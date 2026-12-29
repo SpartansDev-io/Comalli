@@ -17,7 +17,7 @@ pub enum TransactionMode {
 pub struct QueryRequest {
     /// Identifica la ejecución para poder cancelarla.
     pub id: String,
-    /// SQL en `MySQL` y `PostgreSQL`, filtro JSON en `MongoDB` y patrón de keys en Redis.
+    /// SQL en `MySQL` y `PostgreSQL`, filtro o comando en `MongoDB` y patrón de keys en Redis.
     pub text: String,
     /// Base de datos en `MySQL` y `PostgreSQL`, o `base.colección` en `MongoDB`.
     pub target: Option<String>,
@@ -93,6 +93,13 @@ pub struct QueryPage {
     pub editable: Option<EditableTable>,
     /// En `MongoDB` y Redis, lo que identifica a cada fila para editarla.
     pub row_ids: Vec<String>,
+    /// En `MongoDB`, la `base.colección` de los documentos: un comando puede leer
+    /// otra que la elegida. Sin ella no se pueden editar.
+    #[uniffi(default = None)]
+    pub source: Option<String>,
+    /// Qué hizo un comando de `MongoDB` que escribe.
+    #[uniffi(default = None)]
+    pub summary: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -136,6 +143,14 @@ pub struct DocumentChange {
     pub row_id: String,
     pub original: String,
     pub edited: String,
+}
+
+/// Keys de Redis que se van a borrar juntas.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PurgeRequest {
+    pub id: String,
+    /// Sin patrón, vacía la base de la conexión.
+    pub pattern: Option<String>,
 }
 
 /// Fila de una página que se quiere ver completa, sin recortes.

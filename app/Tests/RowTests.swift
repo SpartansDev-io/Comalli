@@ -14,7 +14,7 @@ struct RowTests {
     private func loadedTab(_ engine: DatabaseEngine, isReadOnly: Bool = false) async throws -> QueryTab {
         let profile = ConnectionProfile(name: "Pedidos", engine: engine, isReadOnly: isReadOnly)
         let tab = try #require(library.workspace(for: profile).selectedTab)
-        tab.text = "SELECT * FROM pedidos"
+        tab.text = engine == .mongodb ? "{}" : "SELECT * FROM pedidos"
         await tab.run()
         return tab
     }

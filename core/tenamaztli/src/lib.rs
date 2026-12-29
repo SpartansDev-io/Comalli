@@ -19,8 +19,8 @@ pub use error::ConnectionError;
 pub use manager::{ConnectionManager, ConnectionObserver};
 pub use query::{
     CellChange, CellFilter, ColumnSort, DeleteRequest, DocumentChange, DocumentFormat,
-    ExportSummary, FilterOperator, InsertRequest, QueryPage, QueryRequest, Refinement, RowChange,
-    RowDocument, RowRequest, TransactionMode,
+    ExportSummary, FilterOperator, InsertRequest, PurgeRequest, QueryPage, QueryRequest,
+    Refinement, RowChange, RowDocument, RowRequest, TransactionMode,
 };
 pub use schema::{ColumnInfo, ColumnReference, IndexInfo, TableInfo};
 pub use session::ServerInfo;
@@ -30,7 +30,10 @@ pub use sql::{
     replace_object_sql, table_change_sql, update_row_sql,
 };
 
-pub use driver::{collection_index_command, mongo_uri_config};
+pub use driver::{
+    collection_index_command, highlight_mongo, mongo_mentions_credentials, mongo_risk,
+    mongo_uri_config, split_mongo,
+};
 pub use structure::{
     AlterRequest, ColumnDefinition, DatabaseObject, ForeignKey, IndexDefinition, ObjectKind,
     TableChange, TablePath, TableStructure,

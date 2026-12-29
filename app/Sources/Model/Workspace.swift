@@ -38,6 +38,7 @@ final class Workspace {
     /// Cambia con cada consulta: la inactividad deshace la transacción.
     private(set) var activity = 0
     var errorMessage: String?
+    private(set) var isReloading = false
     private(set) weak var library: ConnectionLibrary?
 
     init(profile: ConnectionProfile, saved: SavedWorkspace?, library: ConnectionLibrary) {
@@ -193,7 +194,8 @@ final class Workspace {
     }
 
     func holdsCredentials(_ text: String) -> Bool {
-        profile.engine.dialect.map { sqlMentionsCredentials(text: text, dialect: $0) } ?? false
+        guard profile.engine != .mongodb else { return mongoMentionsCredentials(text: text) }
+        return profile.engine.dialect.map { sqlMentionsCredentials(text: text, dialect: $0) } ?? false
     }
 }
 
@@ -202,16 +204,29 @@ final class Workspace {
 extension Workspace {
     func loadTargets() async {
         do {
-            guard profile.engine != .redis else {
-                keyGroups = try await library?.targets(of: profile) ?? []
-                errorMessage = nil
-                return
-            }
-            targets = try await library?.targets(of: profile) ?? []
-            errorMessage = nil
+            show(targets: try await library?.targets(of: profile) ?? [])
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Lo leído se conserva hasta tener lo nuevo: así el árbol no se cierra y, si
+    /// falla, no queda vacío.
+    func reloadSchema() async {
+        guard !isReloading, let library else { return }
+        isReloading = true
+        defer { isReloading = false }
+        await library.reportingErrors {
+            let targets = try await library.targets(of: profile)
+            forgetSchema()
+            show(targets: targets)
+        }
+    }
+
+    private func show(targets names: [String]) {
+        errorMessage = nil
+        guard profile.engine != .redis else { return keyGroups = names }
+        targets = names
         tabs.forEach(ensureTarget)
     }
 

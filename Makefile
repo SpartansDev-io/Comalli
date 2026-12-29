@@ -6,7 +6,7 @@ XCODEBUILD := xcodebuild -quiet -project app/Comalli.xcodeproj -scheme Comalli \
 SIGNING_IDENTITY ?= -
 
 .PHONY: lint lint-suppressions lint-rust lint-swift format
-.PHONY: test test-integration test-app xcframework project app
+.PHONY: test test-integration test-app xcframework project app release
 
 lint: lint-suppressions lint-rust lint-swift
 
@@ -46,3 +46,6 @@ app: project
 	ditto build/DerivedData/Build/Products/Release/Comalli.app build/Comalli.app
 	codesign --force --sign "$(SIGNING_IDENTITY)" build/Comalli.app
 	codesign --verify --strict build/Comalli.app
+
+release:
+	./scripts/release.sh

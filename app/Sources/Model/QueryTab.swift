@@ -28,6 +28,8 @@ final class QueryTab: Identifiable {
     private(set) var elapsed = Duration.zero
     private(set) var isRunning = false
     private(set) var errorMessage: String?
+    /// Qué hizo cada comando de MongoDB que escribe en la última ejecución.
+    private(set) var summaries: [String] = []
     /// Aviso breve junto a la paginación.
     var notice: String?
     /// Filtros y orden sobre lo ejecutado. Se olvidan al ejecutar otra consulta.
@@ -79,51 +81,55 @@ final class QueryTab: Identifiable {
     /// Ejecuta la selección o, sin ella, la sentencia donde está el cursor. Si es
     /// peligrosa, antes pide confirmación.
     func run() async {
-        guard let workspace, !isRunning, !isBlockedByEdits() else { return }
-        let query = SQLText.executableText(
-            in: text,
-            selection: selection,
-            engine: workspace.profile.engine
-        )
-        let risk = RiskyQuery(
-            text: query,
-            engine: workspace.profile.engine,
-            isInTransaction: workspace.isInTransaction
-        )
-        if let risk {
-            unconfirmed = risk
-        } else {
-            await execute(query)
+        guard let engine = workspace?.profile.engine else { return }
+        let query = SQLText.executableText(in: text, selection: selection, engine: engine)
+        // Una selección de SQL va entera: puede ser un procedimiento con `;` dentro.
+        let statements = engine == .mongodb ? SQLText.statements(in: query, engine: engine) : [query]
+        await executeOnceConfirmed(statements)
+        let total = SQLText.statements(in: text, engine: engine).count
+        if engine == .mongodb, selection.length == 0, total > 1, !summaries.isEmpty, errorMessage == nil {
+            notice = "Se ejecutó 1 de \(total) comandos. Para ejecutar todos: ⇧⌘↩"
         }
     }
 
     /// Ejecuta todas las sentencias en orden y se detiene en la primera que falla.
     func runAll() async {
+        guard let engine = workspace?.profile.engine else { return }
+        await executeOnceConfirmed(SQLText.statements(in: text, engine: engine))
+    }
+
+    private func executeOnceConfirmed(_ statements: [String]) async {
         guard let workspace, !isRunning, !isBlockedByEdits() else { return }
         let engine = workspace.profile.engine
-        let statements = SQLText.statements(in: text, engine: engine)
-        let risk = RiskyQuery(
+        do {
+            try SQLText.validate(statements, engine: engine)
+        } catch {
+            return fail(with: error)
+        }
+        unconfirmed = RiskyQuery(
             statements: statements,
             engine: engine,
             isInTransaction: workspace.isInTransaction
         )
-        if let risk {
-            unconfirmed = risk
-        } else {
+        if unconfirmed == nil {
             await execute(statements)
         }
     }
 
     func execute(_ statements: [String]) async {
+        var done: [String] = []
         for (index, statement) in statements.enumerated() {
             await execute(statement)
             guard errorMessage == nil else {
+                summaries = done
                 if statements.count > 1 {
                     notice = "Falló la sentencia \(index + 1) de \(statements.count); las siguientes no se ejecutaron"
                 }
                 return
             }
+            done += [page?.summary].compactMap(\.self)
         }
+        summaries = done
         if statements.count > 1 {
             notice = "Sentencias ejecutadas: \(statements.count)"
         }
@@ -146,6 +152,9 @@ final class QueryTab: Identifiable {
         isFiltering = false
         await show(cursors: [nil])
         workspace.didExecute(query, target: target)
+        if errorMessage == nil {
+            await workspace.reloadDatabases(after: query)
+        }
     }
 
     func cancel() {
@@ -169,8 +178,15 @@ final class QueryTab: Identifiable {
 
     /// Vuelve a leer lo que se ve, si no hay cambios que se perderían.
     func refresh() async {
-        guard page != nil, !isBlockedByEdits() else { return }
+        // Sin filas, lo último fue una escritura: recargar la repetiría.
+        guard hasRows, !isBlockedByEdits() else { return }
         await reload()
+    }
+
+    /// Para cuando las páginas anteriores ya no existen.
+    func showFirstPage() async {
+        guard hasRows else { return }
+        await refine(refinement)
     }
 
     func refine(_ refinement: Refinement) async {
@@ -203,6 +219,7 @@ final class QueryTab: Identifiable {
         guard let workspace, !isRunning else { return }
         isRunning = true
         notice = nil
+        summaries = []
         defer { isRunning = false }
         executed = request(cursor: requested.last ?? nil)
         let start = ContinuousClock.now
@@ -224,6 +241,7 @@ final class QueryTab: Identifiable {
 
     private func fail(with error: any Error) {
         page = nil
+        summaries = []
         pending = PendingEdits()
         cursors = [nil]
         errorMessage = error.localizedDescription
@@ -240,7 +258,9 @@ extension QueryTab {
         workspace?.profile.engine != .redis && hasRows
     }
 
-    var executedTarget: String? { executed.target }
+    /// Donde se guardan los cambios: un comando de MongoDB puede leer otra colección
+    /// que la elegida.
+    var executedTarget: String? { page?.source ?? executed.target }
     var executedText: String { executed.text }
 
     func rowRequest(at index: Int, of page: QueryPage) -> RowRequest {

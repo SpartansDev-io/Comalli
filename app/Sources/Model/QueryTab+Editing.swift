@@ -98,7 +98,7 @@ extension QueryTab {
         guard pending.isEmpty else { return CellEditError.pendingChanges.localizedDescription }
         guard !workspace.profile.isReadOnly else { return CellEditError.readOnly.localizedDescription }
         guard content.isEditable else {
-            return "Solo lectura: es demasiado grande, binario o de un tipo que no se edita como texto."
+            return "Solo lectura: está incompleto, es muy grande, binario o de un tipo que no se edita como texto."
         }
         guard workspace.profile.engine.dialect != nil else { return nil }
         do {

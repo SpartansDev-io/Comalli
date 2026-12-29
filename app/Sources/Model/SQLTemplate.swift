@@ -1,5 +1,14 @@
-/// Puntos de partida para lo que se crea escribiendo SQL.
+import Foundation
+
+/// Puntos de partida para lo que se hace escribiendo una sentencia.
 enum SQLTemplate {
+    static func emptying(collection: String) -> String {
+        let name = collection
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "db.getCollection(\"\(name)\").deleteMany({})"
+    }
+
     static func table(dialect: SqlDialect) -> String {
         let id = switch dialect {
         case .mySql: "id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY"

@@ -12,6 +12,8 @@ struct WorkspaceSheetView: View {
             ObjectEditor(workspace: workspace, object: object, kind: object.kind, database: database)
         case .newObject(let kind, let database):
             ObjectEditor(workspace: workspace, object: nil, kind: kind, database: database)
+        case .purge(let purge):
+            PurgeSheet(workspace: workspace, purge: purge)
         }
     }
 }

@@ -7,12 +7,16 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
 - En MongoDB puedes pegar una URI `mongodb://` completa, con el botón o en **Host**, y se
   llenan los campos. Sin `authSource`, la base de la URI es la de autenticación, como en
   Mongoose.
-- Editor SQL para MySQL y PostgreSQL, filtros JSON para MongoDB y búsqueda de
+- Editor SQL para MySQL y PostgreSQL, filtros y comandos para MongoDB y búsqueda de
   keys con tipo y TTL para Redis. Resultados de 200 filas por página; en Redis puede variar.
+- En MongoDB se pueden pegar comandos de `mongosh`, uno o varios, con comentarios y
+  claves sin comillas: `find`, `findOne`, `aggregate`, `insertOne`, `insertMany`,
+  `updateOne`, `updateMany`, `deleteOne` y `deleteMany`. Al escribir, dice cuántos
+  documentos encontró y cuántos cambió.
 - Pestañas por conexión que se conservan al cerrar la app, con colores,
   autocompletado del esquema, historial y consultas favoritas.
 - Confirmación antes de un `UPDATE` o `DELETE` sin `WHERE`, un `DROP` o un
-  `TRUNCATE`.
+  `TRUNCATE`. En MongoDB, antes de `updateMany`, `deleteMany`, `$out` y `$merge`.
 - Cada `UPDATE` o `DELETE` corre en una transacción: ves cuántas filas cambió y
   decides si confirmar o deshacer. También puedes usar `BEGIN` y `COMMIT`.
 - Edición en la propia tabla, en los cuatro motores: doble clic, escribe e Intro.
@@ -28,6 +32,11 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
 - Vistas, procedimientos, funciones, triggers y eventos, para ver, crear, editar y
   borrar su código.
 - Keys de Redis agrupadas por prefijo y filtro por tipo.
+- Vaciar la base de Redis de la conexión, o solo un grupo de keys, con clic derecho.
+  Antes muestra conexión, servidor y base, y al vaciarla, cuántas keys tiene; en
+  producción hay que escribir el nombre de la conexión. No está disponible en solo lectura.
+- Recargar bases, colecciones o grupos de keys sin que el árbol se cierre. Al crear o
+  borrar una base desde el editor, la lista se recarga sola.
 - Copiar filas como JSON, CSV, Markdown o `INSERT`; dar formato al SQL y ver el
   plan de ejecución.
 - Fila, documento o key completa editable, con validación de JSON. En MongoDB y
@@ -50,6 +59,7 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
 | Atajo       | Qué hace                                                    |
 | ----------- | ----------------------------------------------------------- |
 | `⌘↩`        | Ejecuta la selección o la sentencia donde está el cursor    |
+| `⇧⌘↩`       | Ejecuta todas las sentencias en orden                       |
 | `⌘.`        | Cancela la consulta; en SQL, también en el servidor         |
 | `Esc`       | Muestra u oculta las sugerencias; `Tab` acepta la elegida   |
 | `⌘T` y `⌘W` | Abre y cierra pestañas                                      |
@@ -61,7 +71,7 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
 | `⌘N`, `⇧⌘N` | Crea una conexión o un proyecto                             |
 | `⌘F`        | Busca en el editor o, con la tabla enfocada, filtra         |
 | `⌘I`, `⌫`   | Agrega una fila o marca las elegidas para borrar            |
-| `⌘R`        | Recarga                                                     |
+| `⌘R`, `⇧⌘R` | Recarga las filas, o las bases y los grupos de keys         |
 | `⇧⌘F`, `⌘/` | Da formato o comenta                                        |
 | `⌘C`        | Copia las filas seleccionadas                               |
 
@@ -179,19 +189,25 @@ Las reglas del proyecto y la estructura del repositorio están en
 ## Publicar una versión
 
 Actualiza `MARKETING_VERSION` en `app/project.yml` y `version` en `core/Cargo.toml`,
-haz commit y crea el tag:
+fusiona el cambio en `main` y espera a que pase el CI. Después, desde una copia limpia
+de `main` en la Mac que tiene el certificado, ejecuta:
 
 ```sh
-git tag v0.0.4 && git push origin v0.0.4
+make release
 ```
 
-GitHub Actions compila y firma la app, prueba el instalador, publica `Comalli.zip` en
-un Release y actualiza el cask en `main`. El build de macOS corre solo con tags `v*`.
+Prueba y compila la app, la firma, prueba el instalador, publica `Comalli.zip` en un
+Release con su tag y actualiza el cask en `main`. Necesita [`gh`](https://cli.github.com)
+con sesión iniciada. macOS puede pedir acceso a la llave de firma.
+
+Si esa Mac no está disponible, el workflow **Release** de GitHub Actions hace lo mismo
+al lanzarlo a mano sobre `main`.
 
 El certificado se creó una vez con `scripts/create-signing-certificate.sh` y vive en
-los secretos `SIGNING_CERTIFICATE` y `SIGNING_CERTIFICATE_PASSWORD`. Si se pierde, hay
-que crear otro, cambiar la huella en `scripts/install.sh` y reinstalar con `curl`: las
-copias instaladas no aceptan una firma distinta.
+el Keychain de esa Mac y en los secretos `SIGNING_CERTIFICATE` y
+`SIGNING_CERTIFICATE_PASSWORD`. Si se pierde, hay que crear otro, cambiar la huella en
+`scripts/install.sh` y reinstalar con `curl`: las copias instaladas no aceptan una
+firma distinta.
 
 ## Límites conocidos
 
@@ -207,6 +223,10 @@ copias instaladas no aceptan una firma distinta.
 - Exportar vuelve a ejecutar la consulta: hasta 100,000 filas y 4 minutos. En
   MongoDB usa las columnas de la página visible.
 - Las celdas muestran hasta 2,000 caracteres.
+- Los comandos de MongoDB van sobre la base de la pestaña y solo admiten valores
+  literales y tipos como `ObjectId`, `ISODate` o `NumberLong`: ni variables, ni
+  funciones, ni otras opciones. No tienen transacción: lo que cambian no se puede
+  deshacer. El resultado de un `aggregate` no se edita.
 - MongoDB se conecta a un único host. No acepta URIs `mongodb+srv://` ni
   con varios servidores.
 - Mientras una transacción está abierta, bloquea las filas que cambió. Se deshace

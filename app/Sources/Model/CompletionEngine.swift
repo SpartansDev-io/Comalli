@@ -35,10 +35,11 @@ struct CompletionEngine {
         let typed = Self.trailingWord(of: text[..<cursor])
         let range = NSRange(typed.startIndex..<cursor, in: text)
         let qualifier = Self.qualifier(before: typed.startIndex, in: text)
+        // En MongoDB, tras un punto va un método o un campo anidado.
+        guard engine != .mongodb || qualifier == nil else { return nil }
         guard isManual || qualifier != nil || typed.count >= Self.minimumPrefix else { return nil }
 
-        let statement = engine.dialect
-            .flatMap { SQLText.statement(in: text, at: location, dialect: $0) } ?? text
+        let statement = SQLText.statement(in: text, at: location, engine: engine) ?? text
         let candidates = if let qualifier {
             columns(of: tablesNamed(qualifier, in: statement)) + tables(inSchema: qualifier)
         } else {

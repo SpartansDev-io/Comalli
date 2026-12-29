@@ -245,6 +245,18 @@ extension ConnectionLibrary {
         }
     }
 
+    func countKeys(on profile: ConnectionProfile) async throws -> UInt64 {
+        try await withConnection(to: profile) {
+            try await manager.countKeys(id: profile.id.uuidString)
+        }
+    }
+
+    func purge(_ request: PurgeRequest, on profile: ConnectionProfile) async throws -> UInt64 {
+        try await withConnection(to: profile) {
+            try await manager.purge(id: profile.id.uuidString, request: request)
+        }
+    }
+
     func structure(of table: TablePath, on profile: ConnectionProfile) async throws -> TableStructure {
         try await withConnection(to: profile) {
             try await manager.structure(id: profile.id.uuidString, table: table)

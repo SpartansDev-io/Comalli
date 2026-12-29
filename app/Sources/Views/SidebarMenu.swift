@@ -21,7 +21,7 @@ struct SidebarMenu: View {
                 Button("Estructura…") { show(.table(path)) }
             }
             CopyNameButton(name: name)
-            tableStatements
+            emptyingActions
         case .object(_, let object, _):
             Button("Ver código…", action: open)
             CopyNameButton(name: object.name)
@@ -41,9 +41,18 @@ struct SidebarMenu: View {
         workspace.sheet = sheet
     }
 
-    /// Solo escriben la sentencia: ejecutarla pide confirmación.
-    @ViewBuilder private var tableStatements: some View {
-        if !profile.isReadOnly, let dialect = profile.engine.dialect, let path = workspace.path(of: item) {
+    /// En SQL y MongoDB solo escriben la sentencia: ejecutarla pide confirmación.
+    @ViewBuilder private var emptyingActions: some View {
+        if case .collection(_, let target) = item, !profile.isReadOnly {
+            Divider()
+            if profile.engine == .redis {
+                Button("Borrar grupo…") { show(.purge(.group(pattern: target))) }
+            } else {
+                Button("Vaciar colección…") {
+                    write(SQLTemplate.emptying(collection: workspace.collectionName(target)), in: target)
+                }
+            }
+        } else if !profile.isReadOnly, let dialect = profile.engine.dialect, let path = workspace.path(of: item) {
             let name = [path.schema, path.name]
                 .compactMap { $0.map { SQLText.identifier($0, dialect: dialect) } }
                 .joined(separator: ".")
@@ -61,8 +70,12 @@ struct SidebarMenu: View {
     @ViewBuilder private var connectionActions: some View {
         let isConnecting = library.status(of: profile.id) == .connecting
         ConnectionToggle(profile: profile)
-        Button(profile.engine == .redis ? "Actualizar grupos" : "Actualizar bases") {
+        Button(profile.engine.reloadLabel) {
             Task { await workspace.reloadSchema() }
+        }
+        .disabled(isConnecting || workspace.isReloading)
+        if workspace.allowsPurge {
+            Button("Vaciar base \(workspace.redisDatabase)…") { show(.purge(.database)) }
         }
         Divider()
         Button("Editar…") { edit(profile) }
@@ -87,7 +100,11 @@ struct SidebarMenu: View {
                     }
                 }
             }
-            Button("Actualizar tablas") { workspace.forgetSchema(of: name) }
+            Button("Recargar tablas") { workspace.forgetSchema(of: name) }
+        } else {
+            Button("Recargar colecciones") {
+                Task { await workspace.reloadSchema() }
+            }
         }
         Button(workspace.pinnedDatabases.contains(name) ? "Dejar de fijar" : "Fijar arriba") {
             workspace.togglePin(of: name)
