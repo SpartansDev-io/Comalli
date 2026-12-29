@@ -1,0 +1,51 @@
+name: Comalli
+options:
+  bundleIdPrefix: io.spartansdev
+  deploymentTarget:
+    macOS: "14.0"
+  developmentLanguage: es
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    ARCHS: arm64
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    GENERATE_INFOPLIST_FILE: YES
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+
+targets:
+  Comalli:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+      - Generated
+    dependencies:
+      - framework: Frameworks/TenamaztliFFI.xcframework
+        embed: false
+      - sdk: Security.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.spartansdev.comalli
+        INFOPLIST_KEY_CFBundleDisplayName: Comalli
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        # Desde macOS 15 el sistema bloquea la red local si falta este texto.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Comalli se conecta a tus servidores de bases de datos en la red local.
+    scheme:
+      testTargets:
+        - ComalliTests
+
+  ComalliTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+    dependencies:
+      - target: Comalli
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.spartansdev.comalli.tests

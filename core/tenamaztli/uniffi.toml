@@ -2,3 +2,4 @@
 module_name = "Tenamaztli"
 ffi_module_name = "TenamaztliFFI"
 generate_immutable_records = true
+omit_localized_error_conformance = true
