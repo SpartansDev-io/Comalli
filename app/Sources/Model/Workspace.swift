@@ -117,8 +117,13 @@ extension Workspace {
             await didUseConnection()
             return page
         } catch {
+            let wasInTransaction = isInTransaction
             await didUseConnection()
-            throw error
+            guard wasInTransaction && !isInTransaction, error as? ConnectionError != .TransactionLost
+            else { throw error }
+            throw ConnectionFailure(
+                reason: error.localizedDescription + " Se deshizo la transacción que estaba abierta."
+            )
         }
     }
 

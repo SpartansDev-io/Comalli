@@ -8,11 +8,14 @@ struct ComalliApp: App {
         let library = delegate.library
         Window("Comalli", id: "main") {
             ContentView()
+                .background(CloseButtonQuits())
                 .environment(library)
                 .task { await library.load() }
                 .task { await library.observeIdleClosures() }
         }
         .defaultSize(width: 900, height: 560)
+        // Quita «Cerrar» del menú: cerraría la ventana sin preguntar.
+        .commands { CommandGroup(replacing: .saveItem) {} }
     }
 }
 
@@ -26,12 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await library.saveWorkspaces()
             await library.saveHistory()
             let isBlocked = await library.hasOpenTransactions()
-            let exits = !isBlocked || confirmsLosingChanges()
-            sender.reply(toApplicationShouldTerminate: exits)
-            if !exits {
-                // Si se salía por cerrar la ventana, ya no está a la vista.
-                sender.windows.first(where: \.canBecomeMain)?.makeKeyAndOrderFront(nil)
-            }
+            sender.reply(toApplicationShouldTerminate: !isBlocked || confirmsLosingChanges())
         }
         return .terminateLater
     }

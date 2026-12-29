@@ -75,7 +75,7 @@ private struct TabStrip: View {
                 if let tab = workspace.selectedTab, workspace.tabs.count > 1 {
                     workspace.close(tab)
                 } else {
-                    NSApp.keyWindow?.performClose(nil)
+                    NSApp.terminate(nil)
                 }
             }
             .keyboardShortcut("w")

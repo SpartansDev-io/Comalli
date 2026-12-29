@@ -23,7 +23,7 @@ extension ConnectionError: LocalizedError {
             Si usa una autoridad propia, elige su archivo PEM en la conexión. (\(detail))
             """
         case .Unreachable(let detail):
-            "No se pudo llegar al servidor. \(detail)"
+            "No se pudo llegar al servidor: \(detail)."
         case .InvalidConfig(let detail):
             "La configuración no es válida: \(detail)"
         case .InvalidQuery(let detail):

@@ -9,10 +9,31 @@ const KEYWORDS: &str = "ADD ALL ALTER ANALYZE AND AS ASC BEGIN BETWEEN BY CALL C
     PROCEDURE RECURSIVE REFERENCES REGEXP RENAME REPLACE RIGHT ROLLBACK SELECT SET SHOW START TABLE \
     TABLES THEN TRANSACTION TRIGGER TRUE TRUNCATE UNION UNIQUE UPDATE USE USING VALUES VIEW WHEN \
     WHERE WINDOW WITH";
-const IMPLICIT_COMMIT_VERBS: [&str; 16] = [
-    "ALTER", "ANALYZE", "BEGIN", "CREATE", "DROP", "FLUSH", "GRANT", "INSTALL", "LOCK", "OPTIMIZE",
-    "RENAME", "REPAIR", "RESET", "REVOKE", "START", "TRUNCATE",
+const IMPLICIT_COMMIT_VERBS: [&str; 22] = [
+    "ALTER",
+    "ANALYZE",
+    "BEGIN",
+    "CACHE",
+    "CHANGE",
+    "CHECK",
+    "CREATE",
+    "DROP",
+    "FLUSH",
+    "GRANT",
+    "INSTALL",
+    "LOCK",
+    "OPTIMIZE",
+    "RENAME",
+    "REPAIR",
+    "RESET",
+    "REVOKE",
+    "START",
+    "STOP",
+    "TRUNCATE",
+    "UNINSTALL",
+    "UNLOCK",
 ];
+const IMPLICIT_COMMIT_SETTINGS: [&str; 2] = ["AUTOCOMMIT", "PASSWORD"];
 const CREDENTIAL_VERBS: [&str; 5] = ["ALTER", "CHANGE", "CREATE", "GRANT", "SET"];
 const CREDENTIAL_WORDS: [&str; 4] = [
     "IDENTIFIED",
@@ -106,8 +127,13 @@ pub fn sql_commits_implicitly(text: &str) -> bool {
     let Some(verb) = main_verb(&lexemes) else {
         return false;
     };
+    let sets_one_of = |settings: &[&str]| {
+        lexemes
+            .iter()
+            .any(|lexeme| settings.iter().any(|setting| lexeme.is_word(setting)))
+    };
     IMPLICIT_COMMIT_VERBS.iter().any(|word| verb.is_word(word))
-        || (verb.is_word("SET") && lexemes.iter().any(|lexeme| lexeme.is_word("AUTOCOMMIT")))
+        || (verb.is_word("SET") && sets_one_of(&IMPLICIT_COMMIT_SETTINGS))
 }
 
 /// Indica si guardar el texto en disco dejaría una contraseña a la vista, como
@@ -246,7 +272,13 @@ mod tests {
 
     #[test]
     fn knows_what_commits_an_open_transaction() {
-        for sql in ["begin", "CREATE TABLE t (a INT)", "SET autocommit = 1"] {
+        for sql in [
+            "begin",
+            "CREATE TABLE t (a INT)",
+            "SET autocommit = 1",
+            "CHECK TABLE t",
+            "SET PASSWORD = 'x'",
+        ] {
             assert!(sql_commits_implicitly(sql), "{sql}");
         }
         for sql in ["UPDATE t SET a = 1", "SELECT 1", "SET @a = 1", "COMMIT"] {
