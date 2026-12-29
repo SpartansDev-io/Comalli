@@ -1,0 +1,6 @@
+.DS_Store
+core/target/
+app/Comalli.xcodeproj/
+app/Frameworks/
+app/Generated/
+build/

@@ -1,0 +1,26 @@
+strict: true
+
+included:
+  - app/Sources
+  - app/Tests
+
+opt_in_rules:
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+
+function_body_length:
+  warning: 69
+  error: 69
+
+cyclomatic_complexity:
+  warning: 13
+  error: 13
+
+force_unwrapping:
+  severity: error
+
+force_try:
+  severity: error
+
+force_cast:
+  severity: error
