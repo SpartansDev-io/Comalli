@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use tenamaztli::{
     CellEdit, CellValue, ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver,
-    Engine, QueryPage, QueryRequest, update_cell_sql,
+    Engine, QueryPage, QueryRequest, TransactionMode, update_cell_sql,
 };
 
 const ID: &str = "consulta";
@@ -52,6 +52,7 @@ impl Session {
             text: text.into(),
             target: self.target.clone(),
             cursor,
+            ..Default::default()
         };
         self.manager.query(ID.into(), request).await
     }
@@ -304,6 +305,77 @@ async fn mysql_transactions_hold_every_query_until_they_end() {
         .await
         .unwrap();
     assert!(!is_open().await);
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_never_writes_outside_the_expected_transaction() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+    session.run("DROP TABLE IF EXISTS esperada").await.unwrap();
+    session
+        .run("CREATE TABLE esperada (id INT PRIMARY KEY)")
+        .await
+        .unwrap();
+    session
+        .run("INSERT INTO esperada VALUES (1), (2)")
+        .await
+        .unwrap();
+    let run = |text: &str, transaction| {
+        let request = QueryRequest {
+            id: text.into(),
+            text: text.into(),
+            target: session.target.clone(),
+            transaction,
+            ..Default::default()
+        };
+        session.manager.query(ID.into(), request)
+    };
+    let is_open = || session.manager.has_open_transaction(ID.into());
+    let delete = "DELETE FROM esperada WHERE id = 1";
+
+    let lost = run(delete, TransactionMode::Required).await;
+    assert_eq!(lost, Err(ConnectionError::TransactionLost));
+    assert_eq!(
+        session
+            .run("SELECT * FROM esperada")
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
+
+    let nothing = run("DELETE FROM esperada WHERE id = 9", TransactionMode::Ensure).await;
+    assert!(!nothing.unwrap().started_transaction);
+    assert!(
+        run("DELETE FROM no_existe", TransactionMode::Ensure)
+            .await
+            .is_err()
+    );
+    assert!(!is_open().await);
+
+    // Dos paneles a la vez comparten la transacción en lugar de confirmar la ajena.
+    let other = "DELETE FROM esperada WHERE id = 2";
+    let (first, second) = tokio::join!(
+        run(delete, TransactionMode::Ensure),
+        run(other, TransactionMode::Ensure)
+    );
+    let started = [first.unwrap(), second.unwrap()].map(|page| page.started_transaction);
+    assert_eq!(started.iter().filter(|started| **started).count(), 1);
+    session
+        .manager
+        .end_transaction(ID.into(), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        session
+            .run("SELECT * FROM esperada")
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
 }
 
 #[tokio::test]

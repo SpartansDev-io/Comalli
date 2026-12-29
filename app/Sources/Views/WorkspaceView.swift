@@ -21,6 +21,8 @@ struct WorkspaceView: View {
                 QueryView(workspace: workspace, tab: tab).id(tab.id)
             }
         }
+        // Pudo vencer mientras se veía otra conexión.
+        .task { await workspace.refreshTransaction() }
         .task(id: isConnected) {
             if isConnected {
                 await workspace.loadTargets()

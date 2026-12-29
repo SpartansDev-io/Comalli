@@ -26,7 +26,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await library.saveWorkspaces()
             await library.saveHistory()
             let isBlocked = await library.hasOpenTransactions()
-            sender.reply(toApplicationShouldTerminate: !isBlocked || confirmsLosingChanges())
+            let exits = !isBlocked || confirmsLosingChanges()
+            sender.reply(toApplicationShouldTerminate: exits)
+            if !exits {
+                // Si se salía por cerrar la ventana, ya no está a la vista.
+                sender.windows.first(where: \.canBecomeMain)?.makeKeyAndOrderFront(nil)
+            }
         }
         return .terminateLater
     }

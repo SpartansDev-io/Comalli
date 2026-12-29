@@ -158,6 +158,7 @@ extension ConnectionLibrary {
     func disconnect(_ id: UUID) async {
         await manager.disconnect(id: id.uuidString)
         statuses[id] = nil
+        await workspaces.connectionClosed(id)
     }
 
     func refreshLatency(of id: UUID) async {
@@ -227,6 +228,7 @@ extension ConnectionLibrary {
         for await closedID in idleClosures {
             guard let id = UUID(uuidString: closedID) else { continue }
             statuses[id] = nil
+            await workspaces.connectionClosed(id)
         }
     }
 

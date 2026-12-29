@@ -9,6 +9,10 @@ const KEYWORDS: &str = "ADD ALL ALTER ANALYZE AND AS ASC BEGIN BETWEEN BY CALL C
     PROCEDURE RECURSIVE REFERENCES REGEXP RENAME REPLACE RIGHT ROLLBACK SELECT SET SHOW START TABLE \
     TABLES THEN TRANSACTION TRIGGER TRUE TRUNCATE UNION UNIQUE UPDATE USE USING VALUES VIEW WHEN \
     WHERE WINDOW WITH";
+const IMPLICIT_COMMIT_VERBS: [&str; 16] = [
+    "ALTER", "ANALYZE", "BEGIN", "CREATE", "DROP", "FLUSH", "GRANT", "INSTALL", "LOCK", "OPTIMIZE",
+    "RENAME", "REPAIR", "RESET", "REVOKE", "START", "TRUNCATE",
+];
 const CREDENTIAL_VERBS: [&str; 5] = ["ALTER", "CHANGE", "CREATE", "GRANT", "SET"];
 const CREDENTIAL_WORDS: [&str; 4] = [
     "IDENTIFIED",
@@ -93,6 +97,17 @@ pub fn sql_risk(text: &str) -> StatementRisk {
         "ALTER" if has_word("DROP") => StatementRisk::Irreversible,
         _ => StatementRisk::None,
     }
+}
+
+/// `MySQL` confirma la transacción abierta antes de ejecutar estas sentencias.
+#[uniffi::export]
+pub fn sql_commits_implicitly(text: &str) -> bool {
+    let lexemes = lex_code(text);
+    let Some(verb) = main_verb(&lexemes) else {
+        return false;
+    };
+    IMPLICIT_COMMIT_VERBS.iter().any(|word| verb.is_word(word))
+        || (verb.is_word("SET") && lexemes.iter().any(|lexeme| lexeme.is_word("AUTOCOMMIT")))
 }
 
 /// Indica si guardar el texto en disco dejaría una contraseña a la vista, como
@@ -226,6 +241,16 @@ mod tests {
             ("SELECT 1", StatementRisk::None),
         ] {
             assert_eq!(sql_risk(sql), risk, "{sql}");
+        }
+    }
+
+    #[test]
+    fn knows_what_commits_an_open_transaction() {
+        for sql in ["begin", "CREATE TABLE t (a INT)", "SET autocommit = 1"] {
+            assert!(sql_commits_implicitly(sql), "{sql}");
+        }
+        for sql in ["UPDATE t SET a = 1", "SELECT 1", "SET @a = 1", "COMMIT"] {
+            assert!(!sql_commits_implicitly(sql), "{sql}");
         }
     }
 

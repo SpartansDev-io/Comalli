@@ -31,7 +31,7 @@ final class QueryTab: Identifiable {
 
     /// En unidades UTF-16, como la entrega el editor.
     @ObservationIgnored var selection = NSRange(location: 0, length: 0)
-    @ObservationIgnored private var executed = QueryRequest(id: "", text: "", target: nil, cursor: nil)
+    @ObservationIgnored private var executed = QueryRequest(text: "", target: nil)
     private var cursors: [String?] = [nil]
     private weak var workspace: Workspace?
 
@@ -66,7 +66,12 @@ final class QueryTab: Identifiable {
             selection: selection,
             engine: workspace.profile.engine
         )
-        if let risk = RiskyQuery(text: query, engine: workspace.profile.engine) {
+        let risk = RiskyQuery(
+            text: query,
+            engine: workspace.profile.engine,
+            isInTransaction: workspace.isInTransaction
+        )
+        if let risk {
             unconfirmed = risk
         } else {
             await execute(query)
@@ -80,12 +85,13 @@ final class QueryTab: Identifiable {
         } catch {
             return fail(with: error)
         }
-        executed = QueryRequest(id: "", text: query, target: target, cursor: nil)
-        if SQLText.needsReview(query, engine: workspace.profile.engine) {
-            await showForReview(in: workspace)
-        } else {
-            await show(cursors: [nil])
-        }
+        let needsReview = SQLText.needsReview(query, engine: workspace.profile.engine)
+        executed = QueryRequest(
+            text: query,
+            target: target,
+            transaction: needsReview ? .ensure : .current
+        )
+        await show(cursors: [nil])
         workspace.didExecute(query, target: target)
     }
 
@@ -93,13 +99,10 @@ final class QueryTab: Identifiable {
     func apply(_ newValue: String?, to cell: EditableCell) async throws {
         guard let workspace, !isRunning else { return }
         let sql = cell.sql(settingTo: newValue)
-        let edit = QueryRequest(id: UUID().uuidString, text: sql, target: target, cursor: nil)
-        let (_, isNew) = try await workspace.inTransaction {
-            guard try await workspace.query(edit).affectedRows == 1 else {
-                throw CellEditError.rowNotUpdated
-            }
-        }
-        if isNew {
+        let edit = QueryRequest(text: sql, target: target, transaction: .ensure)
+        let result = try await workspace.query(edit)
+        guard result.affectedRows == 1 else { throw CellEditError.rowNotUpdated }
+        if result.startedTransaction {
             try await workspace.endTransaction(commit: true)
         }
         workspace.didExecute(sql, target: target)
@@ -120,30 +123,15 @@ final class QueryTab: Identifiable {
         await show(cursors: cursors.dropLast())
     }
 
-    /// Deja la transacción abierta para que el usuario confirme o deshaga. Si no
-    /// cambió ninguna fila, no hay nada que decidir.
-    private func showForReview(in workspace: Workspace) async {
-        do {
-            let (_, isNew) = try await workspace.inTransaction {
-                await show(cursors: [nil])
-            }
-            if isNew && workspace.isInTransaction && (page?.affectedRows ?? 0) == 0 {
-                try await workspace.endTransaction(commit: false)
-            }
-        } catch {
-            fail(with: error)
-        }
-    }
-
     private func show(cursors requested: [String?], isReload: Bool = false) async {
         guard let workspace, !isRunning else { return }
         isRunning = true
         defer { isRunning = false }
         executed = QueryRequest(
-            id: UUID().uuidString,
             text: executed.text,
             target: executed.target,
-            cursor: requested.last ?? nil
+            cursor: requested.last ?? nil,
+            transaction: executed.transaction
         )
         let start = ContinuousClock.now
         do {

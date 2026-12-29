@@ -91,10 +91,36 @@ struct QueryTabTests {
 
         try await workspace.endTransaction(commit: true)
         #expect(!workspace.isInTransaction)
-        #expect(await manager.server.executed == ["START TRANSACTION", tab.text, "COMMIT"])
+        #expect(await manager.server.executed == [tab.text, "COMMIT"])
         await #expect(throws: ConnectionError.TransactionLost) {
             try await workspace.endTransaction(commit: true)
         }
+    }
+
+    @Test func neverWritesWithoutReviewWhenTheTransactionExpired() async {
+        let workspace = library.workspace(for: shop)
+        tab.text = "UPDATE pedidos SET total = 0 WHERE id = 1"
+        await tab.run()
+        await manager.server.expireTransaction()
+
+        await tab.run()
+        #expect(tab.errorMessage == ConnectionError.TransactionLost.localizedDescription)
+        #expect(!workspace.isInTransaction)
+        #expect(await manager.server.executed.count == 1)
+
+        await tab.run()
+        #expect(workspace.isInTransaction)
+    }
+
+    @Test func warnsBeforeAnImplicitCommit() async {
+        tab.text = "UPDATE pedidos SET total = 0 WHERE id = 1"
+        await tab.run()
+        tab.text = "CREATE TABLE nueva (id INT)"
+
+        await tab.run()
+
+        #expect(tab.unconfirmed != nil)
+        #expect(await manager.server.executed.count == 1)
     }
 
     @Test func nothingToConfirmWhenNoRowChanges() async {
@@ -103,7 +129,7 @@ struct QueryTabTests {
         await tab.run()
 
         #expect(tab.page?.affectedRows == 0)
-        #expect(await manager.server.executed.last == "ROLLBACK")
+        #expect(!library.workspace(for: shop).isInTransaction)
     }
 
     @Test func editingACellCommitsOnlyIfTheRowChanged() async throws {
@@ -123,12 +149,12 @@ struct QueryTabTests {
         try await tab.apply("eva", to: cell)
         #expect(tab.position == position)
         let sql = "UPDATE `tienda`.`pedidos` SET `cliente` = 'eva' WHERE `id` = '7' LIMIT 1"
-        #expect(await manager.server.executed.dropFirst(previous).prefix(3) == ["START TRANSACTION", sql, "COMMIT"])
+        #expect(await manager.server.executed.dropFirst(previous).prefix(2) == [sql, "COMMIT"])
 
         await #expect(throws: CellEditError.rowNotUpdated) {
             try await tab.apply("nadie", to: cell)
         }
-        #expect(await manager.server.executed.last == "ROLLBACK")
+        #expect(await !manager.server.isInTransaction)
     }
 
     @Test func aCellNeedsItsWholePrimaryKey() {

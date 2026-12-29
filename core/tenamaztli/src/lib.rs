@@ -13,7 +13,7 @@ mod sql;
 pub use config::{ConnectionConfig, Engine, SshTunnel};
 pub use error::ConnectionError;
 pub use manager::{ConnectionManager, ConnectionObserver};
-pub use query::{QueryPage, QueryRequest};
+pub use query::{QueryPage, QueryRequest, TransactionMode};
 pub use schema::{ColumnInfo, TableInfo};
 pub use session::ServerInfo;
 pub use sql::{

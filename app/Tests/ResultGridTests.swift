@@ -18,6 +18,7 @@ struct ResultGridTests {
             rows: [["1", nil], ["2", "x"]],
             nextCursor: nil,
             affectedRows: nil,
+            startedTransaction: false,
             editable: nil
         )
 
@@ -32,10 +33,12 @@ struct ResultGridTests {
 
     @Test func replacesColumnsWhenTheQueryChanges() {
         let first = QueryPage(
-            columns: ["a", "b"], rows: [], nextCursor: nil, affectedRows: nil, editable: nil
+            columns: ["a", "b"], rows: [], nextCursor: nil, affectedRows: nil,
+            startedTransaction: false, editable: nil
         )
         let second = QueryPage(
-            columns: ["c"], rows: [["1"]], nextCursor: nil, affectedRows: nil, editable: nil
+            columns: ["c"], rows: [["1"]], nextCursor: nil, affectedRows: nil,
+            startedTransaction: false, editable: nil
         )
 
         coordinator.show(first, revision: 1, position: 1, in: table)
@@ -58,10 +61,12 @@ struct ResultGridTests {
             rows: Array(repeating: ["1"], count: 50),
             nextCursor: nil,
             affectedRows: nil,
+            startedTransaction: false,
             editable: nil
         )
         let few = QueryPage(
-            columns: ["b", "c"], rows: [["2", "3"]], nextCursor: nil, affectedRows: nil, editable: nil
+            columns: ["b", "c"], rows: [["2", "3"]], nextCursor: nil, affectedRows: nil,
+            startedTransaction: false, editable: nil
         )
 
         coordinator.show(many, revision: 1, position: 1, in: table)

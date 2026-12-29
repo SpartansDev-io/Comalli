@@ -40,6 +40,11 @@ final class WorkspaceRegistry {
         try await save()
     }
 
+    /// Al cerrar la conexión, el servidor deshace lo pendiente.
+    func connectionClosed(_ id: UUID) async {
+        await open[id]?.refreshTransaction()
+    }
+
     func hasOpenTransactions() async -> Bool {
         for workspace in open.values {
             await workspace.refreshTransaction()

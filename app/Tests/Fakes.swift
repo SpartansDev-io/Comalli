@@ -6,9 +6,19 @@ actor FakeServer {
     private(set) var executed: [String] = []
     private(set) var isInTransaction = false
 
-    func run(_ text: String) {
-        executed.append(text)
-        if text == "START TRANSACTION" { isInTransaction = true }
+    /// Imita al núcleo: devuelve si la ejecución abrió una transacción.
+    func run(_ request: QueryRequest, changesRows: Bool) throws -> Bool {
+        if request.transaction == .required && !isInTransaction {
+            throw ConnectionError.TransactionLost
+        }
+        executed.append(request.text)
+        let starts = request.transaction == .ensure && !isInTransaction && changesRows
+        isInTransaction = isInTransaction || starts
+        return starts
+    }
+
+    func expireTransaction() {
+        isInTransaction = false
     }
 
     func endTransaction(commit: Bool) throws {
@@ -48,11 +58,17 @@ final class FakeManager: ConnectionManagerProtocol {
     /// escrituras cambian una fila, o ninguna si mencionan `nadie`.
     func query(id: String, request: QueryRequest) async throws -> QueryPage {
         _ = try respond()
-        await server.run(request.text)
-        if request.text.hasPrefix("UPDATE") || request.text.hasPrefix("DELETE") {
-            let affectedRows: UInt64 = request.text.contains("nadie") ? 0 : 1
+        let isWrite = request.text.hasPrefix("UPDATE") || request.text.hasPrefix("DELETE")
+        let changesRows = isWrite && !request.text.contains("nadie")
+        let started = try await server.run(request, changesRows: changesRows)
+        if isWrite {
             return QueryPage(
-                columns: [], rows: [], nextCursor: nil, affectedRows: affectedRows, editable: nil
+                columns: [],
+                rows: [],
+                nextCursor: nil,
+                affectedRows: changesRows ? 1 : 0,
+                startedTransaction: started,
+                editable: nil
             )
         }
         let page = request.cursor.flatMap(Int.init) ?? 0
@@ -61,6 +77,7 @@ final class FakeManager: ConnectionManagerProtocol {
             rows: [["\(request.target ?? "-"):\(request.text):\(page)"]],
             nextCursor: page < 2 ? String(page + 1) : nil,
             affectedRows: nil,
+            startedTransaction: false,
             editable: nil
         )
     }

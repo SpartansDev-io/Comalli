@@ -38,14 +38,18 @@ struct RiskyQuery: Equatable {
     let text: String
     let warning: String
 
-    init?(text: String, engine: DatabaseEngine) {
+    init?(text: String, engine: DatabaseEngine, isInTransaction: Bool) {
         guard engine == .mysql else { return nil }
+        self.text = text
+        if isInTransaction && sqlCommitsImplicitly(text: text) {
+            warning = "MySQL guardará los cambios de la transacción abierta antes de ejecutarla."
+            return
+        }
         switch sqlRisk(text: text) {
         case .none, .changesRows: return nil
         case .missingWhere: warning = "No tiene WHERE: afectará a todas las filas de la tabla."
         case .irreversible: warning = "Borra datos o estructura y no se puede deshacer."
         }
-        self.text = text
     }
 }
 

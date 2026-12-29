@@ -18,7 +18,7 @@ use super::{
 };
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
-use crate::query::{QueryPage, QueryRequest};
+use crate::query::{QueryPage, QueryRequest, TransactionMode};
 use crate::route::Route;
 use crate::schema::{ColumnInfo, TableInfo};
 use crate::sql::{EditableColumn, EditableTable, Statement, StatementKind, identifier};
@@ -116,6 +116,42 @@ impl MySqlDriver {
         Ok(())
     }
 
+    /// Conexión para una operación: la de la transacción abierta, si la hay.
+    async fn lease(&self, target: Option<&str>, mode: TransactionMode) -> Result<Lease<'_>> {
+        let mut turn = self.transaction.turn().await;
+        let pinned = turn.take();
+        let is_new = pinned.is_none() && mode == TransactionMode::Ensure;
+        let (connection, turn) = if let Some(mut connection) = pinned {
+            self.select_database(&mut connection, target).await?;
+            (connection, Some(turn))
+        } else if mode == TransactionMode::Required {
+            return Err(ConnectionError::TransactionLost);
+        } else if is_new {
+            let mut connection = self.connection(target).await?;
+            connection.query_drop("START TRANSACTION").await?;
+            (connection, Some(turn))
+        } else {
+            // Sin transacción abierta, las consultas corren en paralelo.
+            drop(turn);
+            (self.connection(target).await?, None)
+        };
+        let kill_switch = KillSwitch::new(connection.id(), self.options()?);
+        Ok(Lease {
+            kill_switch,
+            connection,
+            turn,
+            is_new,
+        })
+    }
+
+    async fn release(&self, mut lease: Lease<'_>, kind: StatementKind) -> Result<()> {
+        lease.kill_switch.disarm();
+        if lease.turn.is_some() || kind == StatementKind::Write {
+            self.settle(lease.connection, lease.turn).await?;
+        }
+        Ok(())
+    }
+
     /// Un `BEGIN` deja la conexión apartada hasta que la transacción termine.
     async fn settle(
         &self,
@@ -156,6 +192,34 @@ impl MySqlDriver {
             Err(error) => Err(error.into()),
         }
     }
+}
+
+struct Lease<'a> {
+    kill_switch: KillSwitch,
+    connection: Conn,
+    turn: Option<TransactionTurn<'a>>,
+    /// La transacción se abrió para esta operación.
+    is_new: bool,
+}
+
+/// Deshace la transacción recién abierta si no cambió nada: no habría qué
+/// confirmar. Devuelve si sigue abierta.
+async fn settle_new_transaction(
+    lease: &mut Lease<'_>,
+    outcome: &Result<QueryPage>,
+) -> Result<bool> {
+    if !lease.is_new {
+        return Ok(false);
+    }
+    if matches!(outcome, Ok(page) if page.affected_rows != Some(0)) {
+        return Ok(true);
+    }
+    let undone = lease.connection.query_drop("ROLLBACK").await;
+    // Si la consulta falló, su error explica más que el de deshacer.
+    if outcome.is_ok() {
+        undone?;
+    }
+    Ok(false)
 }
 
 /// Detiene en el servidor una consulta abandonada, ya sea porque se canceló o
@@ -254,24 +318,16 @@ impl DatabaseDriver for MySqlDriver {
             return Err(ConnectionError::ReadOnly);
         }
         let offset = parse_offset(request.cursor.as_deref())?;
-        let mut turn = Some(self.transaction.turn().await);
-        let pinned = turn.as_mut().and_then(TransactionTurn::take);
-        let mut connection = if let Some(mut connection) = pinned {
-            let target = request.target.as_deref();
-            self.select_database(&mut connection, target).await?;
-            connection
-        } else {
-            // Sin transacción abierta, las consultas corren en paralelo.
-            turn = None;
-            self.connection(request.target.as_deref()).await?
-        };
-        let mut kill_switch = KillSwitch::new(connection.id(), self.options()?);
-        let outcome = self.execute(&mut connection, &statement, offset).await;
-        kill_switch.disarm();
-        if turn.is_some() || statement.kind == StatementKind::Write {
-            self.settle(connection, turn).await?;
-        }
+        let mut lease = self
+            .lease(request.target.as_deref(), request.transaction)
+            .await?;
+        let outcome = self
+            .execute(&mut lease.connection, &statement, offset)
+            .await;
+        let started_transaction = settle_new_transaction(&mut lease, &outcome).await?;
+        self.release(lease, statement.kind).await?;
         let mut page = outcome?;
+        page.started_transaction = started_transaction;
         if self.config.read_only {
             page.editable = None;
         }
@@ -334,6 +390,7 @@ async fn read_page<P: Protocol>(
         rows,
         next_cursor: next_offset(offset, fetched),
         affected_rows,
+        started_transaction: false,
         editable: editable_table(&metadata),
     })
 }
@@ -382,7 +439,8 @@ fn row_cells(mut row: Row) -> Vec<Option<String>> {
 
 impl From<Error> for ConnectionError {
     fn from(error: Error) -> Self {
-        let detail = error.to_string();
+        // El driver anida el mismo prefijo en inglés en cada capa.
+        let detail = error.to_string().replace("Input/output error: ", "");
         match error {
             Error::Server(server) if ACCESS_DENIED_CODES.contains(&server.code) => {
                 Self::Authentication { detail }

@@ -110,6 +110,9 @@ extension Workspace {
     func query(_ request: QueryRequest) async throws -> QueryPage {
         guard let library else { throw ConnectionError.NotConnected }
         do {
+            // Si la transacción que se ve en pantalla ya venció, el núcleo rechaza la
+            // consulta en lugar de guardarla sin confirmar.
+            let request = isInTransaction ? request.requiringTransaction() : request
             let page = try await library.query(request, on: profile)
             await didUseConnection()
             return page
