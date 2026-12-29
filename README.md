@@ -189,19 +189,25 @@ Las reglas del proyecto y la estructura del repositorio están en
 ## Publicar una versión
 
 Actualiza `MARKETING_VERSION` en `app/project.yml` y `version` en `core/Cargo.toml`,
-haz commit y crea el tag:
+fusiona el cambio en `main` y espera a que pase el CI. Después, desde una copia limpia
+de `main` en la Mac que tiene el certificado, ejecuta:
 
 ```sh
-git tag v0.0.4 && git push origin v0.0.4
+make release
 ```
 
-GitHub Actions compila y firma la app, prueba el instalador, publica `Comalli.zip` en
-un Release y actualiza el cask en `main`. El build de macOS corre solo con tags `v*`.
+Prueba y compila la app, la firma, prueba el instalador, publica `Comalli.zip` en un
+Release con su tag y actualiza el cask en `main`. Necesita [`gh`](https://cli.github.com)
+con sesión iniciada. macOS puede pedir acceso a la llave de firma.
+
+Si esa Mac no está disponible, el workflow **Release** de GitHub Actions hace lo mismo
+al lanzarlo a mano sobre `main`.
 
 El certificado se creó una vez con `scripts/create-signing-certificate.sh` y vive en
-los secretos `SIGNING_CERTIFICATE` y `SIGNING_CERTIFICATE_PASSWORD`. Si se pierde, hay
-que crear otro, cambiar la huella en `scripts/install.sh` y reinstalar con `curl`: las
-copias instaladas no aceptan una firma distinta.
+el Keychain de esa Mac y en los secretos `SIGNING_CERTIFICATE` y
+`SIGNING_CERTIFICATE_PASSWORD`. Si se pierde, hay que crear otro, cambiar la huella en
+`scripts/install.sh` y reinstalar con `curl`: las copias instaladas no aceptan una
+firma distinta.
 
 ## Límites conocidos
 

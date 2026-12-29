@@ -84,7 +84,9 @@ struct RiskyQuery: Equatable {
 
     init?(text: String, engine: DatabaseEngine, isInTransaction: Bool) {
         if engine == .mongodb {
-            self.init(mongoCommand: text)
+            guard let warning = Self.mongoWarning(for: text) else { return nil }
+            statements = [text]
+            self.warning = warning
             return
         }
         guard let dialect = engine.dialect else { return nil }
@@ -100,17 +102,16 @@ struct RiskyQuery: Equatable {
         }
     }
 
-    private init?(mongoCommand text: String) {
-        statements = [text]
-        switch try? mongoRisk(text: text) {
+    private static func mongoWarning(for command: String) -> String? {
+        switch try? mongoRisk(text: command) {
         case .changesRows:
-            warning = "Cambiará o borrará todos los documentos que coincidan. No se puede deshacer."
+            "Cambiará o borrará todos los documentos que coincidan. No se puede deshacer."
         case .missingWhere:
-            warning = "El filtro está vacío: afectará a todos los documentos de la colección. No se puede deshacer."
+            "El filtro está vacío: afectará a todos los documentos de la colección. No se puede deshacer."
         case .irreversible:
-            warning = "Guardará el resultado en otra colección y puede reemplazar lo que tenga."
+            "Guardará el resultado en otra colección y puede reemplazar lo que tenga."
         case .none?, nil:
-            return nil
+            nil
         }
     }
 

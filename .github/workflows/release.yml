@@ -1,48 +1,28 @@
 name: Release
 
-on:
-  push:
-    tags: ["v*"]
+# Respaldo manual de `make release`: a menudo Actions no tiene Macs disponibles.
+on: workflow_dispatch
 
 permissions:
   contents: write
 
 jobs:
   macos:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Comprobar que el tag coincide con la versión de la app
-        run: |
-          grep -qx "    MARKETING_VERSION: ${GITHUB_REF_NAME#v}" app/project.yml
       - run: brew install xcodegen
-      - run: make test-app
       - name: Cargar el certificado de firma
         env:
           CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
           PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
         run: ./scripts/import-signing-certificate.sh
-      - run: make app
-      - name: Empaquetar y probar el instalador con el paquete
-        run: |
-          ditto -c -k --keepParent build/Comalli.app build/Comalli.zip
-          mkdir build/install-test
-          COMALLI_ARCHIVE=build/Comalli.zip COMALLI_FOLDER="$PWD/build/install-test" ./scripts/install.sh
       - name: Publicar
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/Comalli.zip --verify-tag --latest --generate-notes
-      - name: Actualizar el cask de Homebrew en main
-        run: |
-          checksum="$(shasum -a 256 build/Comalli.zip | cut -d' ' -f1)"
-          git fetch --depth 1 origin main
-          git checkout --force -B main FETCH_HEAD
-          sed -i '' -E \
-            -e "s/^  version \".*\"/  version \"${GITHUB_REF_NAME#v}\"/" \
-            -e "s/^  sha256 \".*\"/  sha256 \"$checksum\"/" Casks/comalli.rb
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit --message "Actualiza el cask a $GITHUB_REF_NAME" Casks/comalli.rb
-          git push origin main
+          make release
