@@ -66,6 +66,7 @@ pub async fn read_page(
         started_transaction: false,
         editable,
         row_ids: Vec::new(),
+        ..Default::default()
     })
 }
 

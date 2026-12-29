@@ -65,7 +65,7 @@ final class FakeManager: ConnectionManagerProtocol {
     func query(id: String, request: QueryRequest) async throws -> QueryPage {
         _ = try respond()
         let isWrite = request.text.hasPrefix("UPDATE") || request.text.hasPrefix("DELETE")
-            || request.text.hasPrefix("INSERT")
+            || request.text.hasPrefix("INSERT") || request.text.contains("One(")
         let changesRows = isWrite && !request.text.contains("nadie")
         let started = try await server.run(request, changesRows: changesRows)
         if isWrite {
@@ -76,7 +76,8 @@ final class FakeManager: ConnectionManagerProtocol {
                 affectedRows: changesRows ? 1 : 0,
                 startedTransaction: started,
                 editable: nil,
-                rowIds: []
+                rowIds: [],
+                summary: request.text.hasPrefix("db.") ? "hecho" : nil
             )
         }
         let page = request.cursor.flatMap(Int.init) ?? 0
@@ -87,7 +88,8 @@ final class FakeManager: ConnectionManagerProtocol {
             affectedRows: nil,
             startedTransaction: false,
             editable: .orders,
-            rowIds: ["a", "b"]
+            rowIds: ["a", "b"],
+            source: request.text.contains("aggregate") ? nil : request.target
         )
     }
 

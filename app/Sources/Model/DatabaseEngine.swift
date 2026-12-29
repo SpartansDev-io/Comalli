@@ -44,7 +44,7 @@ enum DatabaseEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     var queryLabel: String {
         switch self {
         case .mysql, .postgres: "SQL"
-        case .mongodb: "Filtro JSON"
+        case .mongodb: "Filtro o comando"
         case .redis: "Patrón de keys"
         }
     }

@@ -64,6 +64,7 @@ extension QueryTab {
     func toggleDeletion(of rows: IndexSet) async throws {
         guard let workspace, let page, !rows.isEmpty, !isRunning else { return }
         guard !workspace.profile.isReadOnly else { throw CellEditError.readOnly }
+        try workspace.requireOrigin(of: page)
         if workspace.profile.engine.dialect != nil {
             for row in rows {
                 _ = try await workspace.editableRow(row, of: page)
@@ -86,7 +87,8 @@ extension QueryTab {
         guard let workspace else { throw ConnectionError.NotConnected }
         guard !workspace.profile.isReadOnly else { throw CellEditError.readOnly }
         guard pending.isEmpty else { throw CellEditError.pendingChanges }
-        guard hasRows else { throw CellEditError.notATable }
+        guard hasRows, let page else { throw CellEditError.notATable }
+        try workspace.requireOrigin(of: page)
         return workspace
     }
 

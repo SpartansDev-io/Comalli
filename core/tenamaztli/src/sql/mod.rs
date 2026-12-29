@@ -3,7 +3,7 @@
 
 mod edit;
 mod json;
-mod json_syntax;
+pub mod json_syntax;
 mod lexer;
 mod refine;
 mod statement;
@@ -15,8 +15,9 @@ pub use edit::{
     literal, lookup_sql, update_row_sql,
 };
 pub use json::duplicate_row_json;
+pub use json_syntax::bracket_kind;
 pub use lexer::SqlDialect;
 pub use refine::refine_sql;
 pub use statement::{Statement, StatementKind};
 pub use structure::{drop_object_sql, mysql_columns, replace_object_sql, table_change_sql};
-pub use syntax::{StatementRisk, SyntaxKind, TextSpan};
+pub use syntax::{StatementRisk, SyntaxKind, TextSpan, Utf16Converter};

@@ -17,7 +17,7 @@ pub enum TransactionMode {
 pub struct QueryRequest {
     /// Identifica la ejecución para poder cancelarla.
     pub id: String,
-    /// SQL en `MySQL` y `PostgreSQL`, filtro JSON en `MongoDB` y patrón de keys en Redis.
+    /// SQL en `MySQL` y `PostgreSQL`, filtro o comando en `MongoDB` y patrón de keys en Redis.
     pub text: String,
     /// Base de datos en `MySQL` y `PostgreSQL`, o `base.colección` en `MongoDB`.
     pub target: Option<String>,
@@ -93,6 +93,13 @@ pub struct QueryPage {
     pub editable: Option<EditableTable>,
     /// En `MongoDB` y Redis, lo que identifica a cada fila para editarla.
     pub row_ids: Vec<String>,
+    /// En `MongoDB`, la `base.colección` de los documentos: un comando puede leer
+    /// otra que la elegida. Sin ella no se pueden editar.
+    #[uniffi(default = None)]
+    pub source: Option<String>,
+    /// Qué hizo un comando de `MongoDB` que escribe.
+    #[uniffi(default = None)]
+    pub summary: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]

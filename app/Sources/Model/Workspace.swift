@@ -193,7 +193,8 @@ final class Workspace {
     }
 
     func holdsCredentials(_ text: String) -> Bool {
-        profile.engine.dialect.map { sqlMentionsCredentials(text: text, dialect: $0) } ?? false
+        guard profile.engine != .mongodb else { return mongoMentionsCredentials(text: text) }
+        return profile.engine.dialect.map { sqlMentionsCredentials(text: text, dialect: $0) } ?? false
     }
 }
 
