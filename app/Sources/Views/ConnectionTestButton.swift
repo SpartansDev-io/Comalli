@@ -27,11 +27,9 @@ struct ConnectionTestButton: View {
         case .running:
             ProgressView().controlSize(.small)
         case .success(let info):
-            Label(info.summary, systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+            NoticeLabel(message: info.summary, kind: .success)
         case .failure(let message):
-            Label(message, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+            NoticeLabel(message: message, kind: .warning)
                 .textSelection(.enabled)
         }
     }

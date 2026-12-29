@@ -45,6 +45,30 @@ struct StorageTests {
         #expect(!profile.isValid)
     }
 
+    @Test func mongoURIFillsTheServerAndKeepsTheRest() throws {
+        let uri = "mongodb://ana:p%40ss@db.example.com:27018/tienda?tls=true"
+        var profile = ConnectionProfile(name: "Pedidos", project: "Tienda", isReadOnly: true)
+
+        let config = try mongoUriConfig(uri: uri)
+        profile.useServer(of: config)
+
+        #expect(ConnectionProfile.isMongoURI(uri))
+        #expect(!ConnectionProfile.isMongoURI("mongodb.example.com"))
+        #expect(config.password == "p@ss")
+        #expect(profile == ConnectionProfile(
+            id: profile.id,
+            name: "Pedidos",
+            project: "Tienda",
+            engine: .mongodb,
+            host: "db.example.com",
+            port: 27018,
+            username: "ana",
+            database: "tienda",
+            usesTLS: true,
+            isReadOnly: true
+        ))
+    }
+
     @Test func missingFileMeansNoConnections() async throws {
         let fileURL = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
         #expect(try await JSONFileStore<[ConnectionProfile]>(fileURL: fileURL).load() == nil)

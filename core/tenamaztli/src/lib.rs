@@ -30,7 +30,7 @@ pub use sql::{
     replace_object_sql, table_change_sql, update_row_sql,
 };
 
-pub use driver::collection_index_command;
+pub use driver::{collection_index_command, mongo_uri_config};
 pub use structure::{
     AlterRequest, ColumnDefinition, DatabaseObject, ForeignKey, IndexDefinition, ObjectKind,
     TableChange, TablePath, TableStructure,

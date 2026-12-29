@@ -57,6 +57,23 @@ struct ConnectionProfile: Codable, Identifiable, Equatable, Sendable {
         )
     }
 
+    /// Una URI de MongoDB lleva la contraseña: nunca debe quedarse en `host`.
+    static func isMongoURI(_ text: String) -> Bool {
+        let scheme = text.trimmed.lowercased()
+        return scheme.hasPrefix("mongodb://") || scheme.hasPrefix("mongodb+srv://")
+    }
+
+    /// Conserva lo que una URI no dice: nombre, proyecto, túnel y protecciones.
+    mutating func useServer(of config: ConnectionConfig) {
+        engine = .mongodb
+        host = config.host
+        port = config.port
+        username = config.username ?? ""
+        database = config.database ?? ""
+        usesTLS = config.useTls
+        caPath = config.caPath ?? ""
+    }
+
     func matches(_ search: String) -> Bool {
         [name, project, host, engine.displayName].contains {
             $0.localizedCaseInsensitiveContains(search)

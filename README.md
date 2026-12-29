@@ -4,6 +4,9 @@ Cliente nativo de macOS para MySQL, PostgreSQL, MongoDB y Redis en una sola
 ventana. Requiere macOS 14 o posterior y Apple Silicon.
 
 - Árbol de conexiones por proyecto, con búsqueda, y contraseñas en Keychain.
+- En MongoDB puedes pegar una URI `mongodb://` completa, con el botón o en **Host**, y se
+  llenan los campos. Sin `authSource`, la base de la URI es la de autenticación, como en
+  Mongoose.
 - Editor SQL para MySQL y PostgreSQL, filtros JSON para MongoDB y búsqueda de
   keys con tipo y TTL para Redis. Resultados de 200 filas por página; en Redis puede variar.
 - Pestañas por conexión que se conservan al cerrar la app, con colores,
@@ -29,6 +32,9 @@ ventana. Requiere macOS 14 o posterior y Apple Silicon.
   plan de ejecución.
 - Fila, documento o key completa editable, con validación de JSON. En MongoDB y
   Redis, si alguien más cambió el dato, se avisa y no se guarda.
+- El JSON se ve con sangría y con los colores de VS Code, con llaves y corchetes
+  de un color por nivel. Si estaba guardado en una sola línea, así se vuelve a
+  guardar; sin cambios no se toca.
 - En Redis se editan el nombre, el valor y el TTL (`90 s`, `15 m`, `2 h`, `7 d`, o
   vacío para que no expire). Las listas, hashes, sets y zsets se abren completos.
 - Cada conexión se abre en el árbol y muestra sus bases, tablas, columnas e
@@ -176,7 +182,7 @@ Actualiza `MARKETING_VERSION` en `app/project.yml` y `version` en `core/Cargo.to
 haz commit y crea el tag:
 
 ```sh
-git tag v0.0.3 && git push origin v0.0.3
+git tag v0.0.4 && git push origin v0.0.4
 ```
 
 GitHub Actions compila y firma la app, prueba el instalador, publica `Comalli.zip` en
@@ -201,7 +207,8 @@ copias instaladas no aceptan una firma distinta.
 - Exportar vuelve a ejecutar la consulta: hasta 100,000 filas y 4 minutos. En
   MongoDB usa las columnas de la página visible.
 - Las celdas muestran hasta 2,000 caracteres.
-- MongoDB se conecta a un único host. No acepta URIs `mongodb+srv://`.
+- MongoDB se conecta a un único host. No acepta URIs `mongodb+srv://` ni
+  con varios servidores.
 - Mientras una transacción está abierta, bloquea las filas que cambió. Se deshace
   sola tras 2 min sin actividad, y también si se cancela una consulta. Las tablas
   MyISAM no admiten transacciones: ahí el cambio es inmediato.

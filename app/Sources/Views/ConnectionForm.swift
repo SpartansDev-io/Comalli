@@ -7,6 +7,7 @@ struct ConnectionForm: View {
     @State private var password = ""
     @State private var isPasswordLoaded = false
     @State private var errorMessage: String?
+    @State private var uriErrorMessage: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,6 +33,12 @@ struct ConnectionForm: View {
         .onChange(of: profile.isProduction) { _, isProduction in
             profile.isReadOnly = isProduction
         }
+        .onChange(of: profile.host) { previous, current in
+            if ConnectionProfile.isMongoURI(current) {
+                profile.host = previous
+                fill(fromURI: current)
+            }
+        }
         .onChange(of: profile.engine) { previous, current in
             if profile.port == previous.defaultPort {
                 profile.port = current.defaultPort
@@ -53,7 +60,15 @@ struct ConnectionForm: View {
 
     private var serverSection: some View {
         Section("Servidor") {
+            if profile.engine == .mongodb {
+                LabeledContent("Llenar con una URI mongodb://") {
+                    PasteButton(payloadType: String.self) { fill(fromURI: $0.first ?? "") }
+                }
+            }
             TextField("Host", text: $profile.host)
+            if let uriErrorMessage {
+                Text(uriErrorMessage).foregroundStyle(.red)
+            }
             TextField("Puerto", value: $profile.port, format: .number.grouping(.never))
             TextField("Usuario", text: $profile.username)
             SecureField("Contraseña", text: $password)
@@ -85,10 +100,27 @@ struct ConnectionForm: View {
 
     private func loadPassword() async {
         do {
-            password = try await library.password(for: profile.id)
+            let saved = try await library.password(for: profile.id)
+            // Una URI pegada mientras tanto ya trajo la contraseña.
+            guard !isPasswordLoaded else { return }
+            password = saved
             isPasswordLoaded = true
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func fill(fromURI uri: String) {
+        do {
+            let config = try mongoUriConfig(uri: uri)
+            profile.useServer(of: config)
+            if let uriPassword = config.password {
+                password = uriPassword
+                isPasswordLoaded = true
+            }
+            uriErrorMessage = nil
+        } catch {
+            uriErrorMessage = error.localizedDescription
         }
     }
 

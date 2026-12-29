@@ -58,6 +58,13 @@ pub enum SyntaxKind {
     Comment,
     Identifier,
     Statement,
+    /// El nombre de un campo en un JSON.
+    Key,
+    /// Llave o corchete de un JSON, según cuántos lo contienen.
+    Bracket {
+        level: u32,
+    },
+    UnmatchedBracket,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -178,14 +185,14 @@ fn is_keyword(lexeme: &Lexeme) -> bool {
 }
 
 /// Convierte posiciones en bytes recorriendo el texto una sola vez.
-struct Utf16Converter<'a> {
+pub(super) struct Utf16Converter<'a> {
     text: &'a str,
     byte: usize,
     utf16: usize,
 }
 
 impl<'a> Utf16Converter<'a> {
-    fn new(text: &'a str) -> Self {
+    pub(super) fn new(text: &'a str) -> Self {
         Self {
             text,
             byte: 0,
@@ -194,7 +201,7 @@ impl<'a> Utf16Converter<'a> {
     }
 
     /// Los tramos deben pedirse en orden.
-    fn span(&mut self, start: usize, end: usize, kind: SyntaxKind) -> TextSpan {
+    pub(super) fn span(&mut self, start: usize, end: usize, kind: SyntaxKind) -> TextSpan {
         let start = self.advance_to(start);
         let end = self.advance_to(end);
         TextSpan {

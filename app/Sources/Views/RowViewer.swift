@@ -15,7 +15,7 @@ struct RowViewer: View {
     init(document: OpenDocument, save: @escaping (String) async throws -> Void) {
         self.document = document
         self.save = save
-        _text = State(initialValue: document.content.text)
+        _text = State(initialValue: document.text.shown)
     }
 
     var body: some View {
@@ -26,13 +26,20 @@ struct RowViewer: View {
             CodeEditor(
                 text: $text,
                 isEditable: isEditable && !isSaving,
-                syntax: document.isJSON ? .mySql : nil
+                syntax: showsJSON ? .json : nil
             )
             Divider()
             if let message = errorMessage ?? problem {
                 Label(message, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
                     .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .top])
+            } else if isBrokenJSON {
+                NoticeLabel(
+                    message: "Ya no es un JSON válido. Se guardará tal como está escrito.",
+                    kind: .information
+                )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding([.horizontal, .top])
             } else if let obstacle = document.obstacle {
@@ -57,10 +64,10 @@ struct RowViewer: View {
                 NSPasteboard.general.replace(with: text)
             }
             if isEditable {
-                if document.isJSON {
+                if showsJSON {
                     FormatButton(text: $text)
                 }
-                Button("Revertir") { text = document.content.text }
+                Button("Revertir") { text = document.text.shown }
                     .disabled(!isChanged)
             }
             Spacer()
@@ -85,7 +92,14 @@ struct RowViewer: View {
     }
 
     private var isEditable: Bool { document.obstacle == nil }
-    private var isChanged: Bool { text != document.content.text }
+    private var isChanged: Bool { text != document.text.shown }
+    private var showsJSON: Bool { document.isJSON || document.text.isJSON }
+
+    /// Un texto de Redis puede dejar de ser JSON a propósito: se avisa sin impedirlo.
+    private var isBrokenJSON: Bool {
+        guard !document.isJSON, document.text.isJSON, isChanged else { return false }
+        return (try? validateJson(text: text)) == nil
+    }
 
     private var problem: String? {
         guard document.isJSON, isChanged else { return nil }

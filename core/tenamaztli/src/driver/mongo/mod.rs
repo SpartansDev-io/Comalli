@@ -1,6 +1,7 @@
 mod edit;
 mod refine;
 mod structure;
+mod uri;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -16,6 +17,7 @@ use mongodb::{Client, Collection, Cursor};
 use self::edit::{cell_update, document_text, parse_id, replacement, row_id};
 use self::refine::{refine_filter, sort_document};
 pub use self::structure::collection_index_command;
+pub use self::uri::mongo_uri_config;
 use super::cell::text_cell;
 use super::slot::Slot;
 use super::{
@@ -186,7 +188,9 @@ impl MongoDriver {
 impl DatabaseDriver for MongoDriver {
     async fn connect(&self) -> Result<()> {
         self.client.set(Client::with_options(self.options())?);
-        self.ping().await
+        self.ping()
+            .await
+            .map_err(|error| name_auth_database(error, self.auth_database()))
     }
 
     async fn ping(&self) -> Result<()> {
@@ -440,6 +444,20 @@ fn bson_text(value: Bson) -> String {
             .try_to_rfc3339_string()
             .unwrap_or_else(|_| date.to_string()),
         other => other.into_relaxed_extjson().to_string(),
+    }
+}
+
+/// `MongoDB` responde lo mismo si falla la contraseña que si el usuario se creó en
+/// otra base.
+fn name_auth_database(error: ConnectionError, database: &str) -> ConnectionError {
+    match error {
+        ConnectionError::Authentication { detail } => ConnectionError::Authentication {
+            detail: format!(
+                "Se intentó entrar con la base de autenticación «{database}». Si tu usuario se \
+                 creó en otra base, escríbela en ese campo. ({detail})"
+            ),
+        },
+        other => other,
     }
 }
 
