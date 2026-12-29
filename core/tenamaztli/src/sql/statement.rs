@@ -54,6 +54,10 @@ impl<'a> Statement<'a> {
         Ok(statement)
     }
 
+    pub fn text(&self) -> &'a str {
+        self.text
+    }
+
     /// Filas que hay que descartar al recibirlas porque el servidor no las saltó.
     pub fn rows_to_skip(&self, offset: usize) -> usize {
         match self.kind {

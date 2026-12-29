@@ -1,6 +1,7 @@
 //! Núcleo de conexiones de Comalli para `MySQL`, `PostgreSQL`, `MongoDB` y Redis.
 
 mod config;
+mod copy;
 mod csv;
 mod driver;
 mod error;
@@ -12,17 +13,19 @@ mod session;
 mod sql;
 
 pub use config::{ConnectionConfig, Engine, SshTunnel};
+pub use copy::{CopyFormat, copy_rows};
 pub use error::ConnectionError;
 pub use manager::{ConnectionManager, ConnectionObserver};
 pub use query::{
-    CellChange, DocumentChange, DocumentFormat, ExportSummary, QueryPage, QueryRequest, RowChange,
+    CellChange, CellFilter, ColumnSort, DeleteRequest, DocumentChange, DocumentFormat,
+    ExportSummary, FilterOperator, InsertRequest, QueryPage, QueryRequest, Refinement, RowChange,
     RowDocument, RowRequest, TransactionMode,
 };
-pub use schema::{ColumnInfo, IndexInfo, TableInfo};
+pub use schema::{ColumnInfo, ColumnReference, IndexInfo, TableInfo};
 pub use session::ServerInfo;
 pub use sql::{
     CellValue, EditableColumn, EditableTable, RowEdit, SqlDialect, StatementRisk, SyntaxKind,
-    TextSpan, update_row_sql,
+    TextSpan, delete_row_sql, duplicate_row_json, insert_row_sql, lookup_sql, update_row_sql,
 };
 
 uniffi::setup_scaffolding!();

@@ -10,7 +10,8 @@ use tokio::time::{Instant, sleep_until, timeout};
 use crate::driver::{CONNECT_TIMEOUT, DatabaseDriver, EXPORT_TIMEOUT, IDLE_TIMEOUT, QUERY_TIMEOUT};
 use crate::error::{ConnectionError, Result};
 use crate::query::{
-    DocumentChange, ExportSummary, QueryPage, QueryRequest, RowChange, RowDocument, RowRequest,
+    DeleteRequest, DocumentChange, ExportSummary, InsertRequest, QueryPage, QueryRequest,
+    RowChange, RowDocument, RowRequest,
 };
 use crate::schema::TableInfo;
 
@@ -130,6 +131,22 @@ impl SessionRegistry {
         let change_id = change.id.clone();
         self.run(id, change_id, QUERY_TIMEOUT, |driver| async move {
             driver.save_document(change).await
+        })
+        .await
+    }
+
+    pub async fn insert(&self, id: &str, request: InsertRequest) -> Result<()> {
+        let request_id = request.id.clone();
+        self.run(id, request_id, QUERY_TIMEOUT, |driver| async move {
+            driver.insert(request).await
+        })
+        .await
+    }
+
+    pub async fn delete(&self, id: &str, request: DeleteRequest) -> Result<()> {
+        let request_id = request.id.clone();
+        self.run(id, request_id, QUERY_TIMEOUT, |driver| async move {
+            driver.delete(request).await
         })
         .await
     }

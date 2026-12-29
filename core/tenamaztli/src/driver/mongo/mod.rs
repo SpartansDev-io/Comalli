@@ -1,4 +1,5 @@
 mod edit;
+mod refine;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -12,6 +13,7 @@ use mongodb::options::{
 use mongodb::{Client, Collection, Cursor};
 
 use self::edit::{cell_update, document_text, parse_id, replacement, row_id};
+use self::refine::{refine_filter, sort_document};
 use super::cell::text_cell;
 use super::slot::Slot;
 use super::{
@@ -22,7 +24,8 @@ use crate::config::ConnectionConfig;
 use crate::csv::CsvFile;
 use crate::error::{ConnectionError, Result};
 use crate::query::{
-    DocumentChange, ExportSummary, QueryPage, QueryRequest, RowChange, RowDocument, RowRequest,
+    DeleteRequest, DocumentChange, ExportSummary, InsertRequest, QueryPage, QueryRequest,
+    RowChange, RowDocument, RowRequest,
 };
 use crate::route::Route;
 use crate::schema::{ColumnInfo, IndexInfo, TableInfo};
@@ -39,6 +42,10 @@ const MAX_POOL_SIZE: u32 = MAX_CONNECTIONS_PER_SERVER as u32 - 1;
 const SAMPLED_DOCUMENTS: i64 = 50;
 /// Documentos con claves dinámicas podrían generar miles de columnas.
 const MAX_COLUMNS: usize = 100;
+
+/// Interna del servidor: ni `root` puede leerla.
+const UNREADABLE_COLLECTION: &str = "config.system.sessions";
+const UNAUTHORIZED: i32 = 13;
 
 pub struct MongoDriver {
     config: ConnectionConfig,
@@ -106,16 +113,29 @@ impl MongoDriver {
         time: Duration,
     ) -> Result<Cursor<Document>> {
         let (database, collection) = split_target(request.target.as_deref())?;
-        Ok(self
+        let filter = refine_filter(parse_filter(&request.text)?, &request.refinement.filters);
+        let collection = self
             .client
             .get()?
             .database(database)
-            .collection::<Document>(collection)
-            .find(parse_filter(&request.text)?)
+            .collection::<Document>(collection);
+        let find = collection
+            .find(filter)
             .skip(offset as u64)
             .limit(limit as i64)
-            .max_time(time)
-            .await?)
+            .max_time(time);
+        Ok(match &request.refinement.sort {
+            Some(sort) => find.sort(sort_document(sort)).await?,
+            None => find.await?,
+        })
+    }
+
+    fn writable_collection(&self, target: Option<&str>) -> Result<Collection<Document>> {
+        if self.config.read_only {
+            return Err(ConnectionError::ReadOnly);
+        }
+        let (database, collection) = split_target(target)?;
+        Ok(self.client.get()?.database(database).collection(collection))
     }
 
     /// La colección y el documento como está ahora, para cambiarlo.
@@ -124,11 +144,7 @@ impl MongoDriver {
         target: Option<String>,
         row_id: &str,
     ) -> Result<(Collection<Document>, Document)> {
-        if self.config.read_only {
-            return Err(ConnectionError::ReadOnly);
-        }
-        let (database, collection) = split_target(target.as_deref())?;
-        let collection = self.client.get()?.database(database).collection(collection);
+        let collection = self.writable_collection(target.as_deref())?;
         let document = collection
             .find_one(doc! { "_id": parse_id(row_id)? })
             .await?;
@@ -188,8 +204,16 @@ impl DatabaseDriver for MongoDriver {
         let client = self.client.get()?;
         let mut targets = Vec::new();
         for database in client.list_database_names().await? {
-            let collections = client.database(&database).list_collection_names().await?;
-            targets.extend(collections.iter().map(|name| format!("{database}.{name}")));
+            // Un usuario limitado puede ver una base sin poder ver lo que contiene.
+            let collections = match client.database(&database).list_collection_names().await {
+                Err(error) if is_unauthorized(&error) => continue,
+                collections => collections?,
+            };
+            let readable = collections
+                .iter()
+                .map(|name| format!("{database}.{name}"))
+                .filter(|target| target != UNREADABLE_COLLECTION);
+            targets.extend(readable);
         }
         targets.sort_unstable();
         Ok(targets)
@@ -263,6 +287,25 @@ impl DatabaseDriver for MongoDriver {
         require_match(outcome.matched_count)
     }
 
+    async fn insert(&self, request: InsertRequest) -> Result<()> {
+        let collection = self.writable_collection(request.target.as_deref())?;
+        collection.insert_one(parse_filter(&request.text)?).await?;
+        Ok(())
+    }
+
+    async fn delete(&self, request: DeleteRequest) -> Result<()> {
+        let collection = self.writable_collection(request.target.as_deref())?;
+        let ids: Vec<Bson> = request
+            .row_ids
+            .iter()
+            .map(|id| parse_id(id))
+            .collect::<Result<_>>()?;
+        collection
+            .delete_many(doc! { "_id": { "$in": ids } })
+            .await?;
+        Ok(())
+    }
+
     async fn export(
         &self,
         request: QueryRequest,
@@ -327,7 +370,7 @@ fn parse_filter(text: &str) -> Result<Document> {
     let json: serde_json::Value = serde_json::from_str(text).map_err(invalid_query)?;
     match Bson::try_from(json).map_err(invalid_query)? {
         Bson::Document(filter) => Ok(filter),
-        _ => Err(invalid_query("el filtro debe ser un objeto JSON")),
+        _ => Err(invalid_query("debe ser un objeto JSON")),
     }
 }
 
@@ -366,6 +409,7 @@ fn add_fields(columns: &mut Vec<ColumnInfo>, document: &Document) {
                 data_type: format!("{:?}", value.element_type()),
                 is_primary_key: name == "_id",
                 is_nullable: name != "_id",
+                reference: None,
             });
         }
     }
@@ -386,10 +430,14 @@ fn bson_text(value: Bson) -> String {
     }
 }
 
+fn is_unauthorized(error: &Error) -> bool {
+    matches!(&*error.kind, ErrorKind::Command(command) if command.code == UNAUTHORIZED)
+}
+
 impl From<Error> for ConnectionError {
     fn from(error: Error) -> Self {
         let detail = error.kind.to_string();
-        match *error.kind {
+        match &*error.kind {
             ErrorKind::Authentication { .. } => Self::Authentication { detail },
             ErrorKind::InvalidArgument { .. } | ErrorKind::InvalidTlsConfig { .. } => {
                 Self::InvalidConfig { detail }
@@ -398,6 +446,9 @@ impl From<Error> for ConnectionError {
             | ErrorKind::DnsResolve { .. }
             | ErrorKind::ServerSelection { .. }
             | ErrorKind::ConnectionPoolCleared { .. } => Self::Unreachable { detail },
+            _ if is_unauthorized(&error) => Self::Server {
+                detail: format!("Tu usuario de MongoDB no tiene permiso para esto. ({detail})"),
+            },
             _ => Self::Server { detail },
         }
     }

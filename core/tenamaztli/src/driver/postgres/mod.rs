@@ -19,8 +19,8 @@ use crate::query::{
     ExportSummary, QueryPage, QueryRequest, RowDocument, RowRequest, TransactionMode,
 };
 use crate::route::Route;
-use crate::schema::{ColumnInfo, IndexInfo, TableInfo, TableName};
-use crate::sql::{SqlDialect, Statement, StatementKind};
+use crate::schema::{ColumnInfo, ColumnReference, IndexInfo, TableInfo, TableName};
+use crate::sql::{SqlDialect, Statement, StatementKind, refine_sql};
 
 const DIALECT: SqlDialect = SqlDialect::Postgres;
 /// La que existe en casi cualquier servidor.
@@ -256,12 +256,14 @@ impl DatabaseDriver for PostgresDriver {
         let session = self.session(target.as_deref()).await?;
         let mut tables = TableInfo::group(read_columns(&session).await?);
         TableInfo::add_indexes(&mut tables, read_indexes(&session).await?);
+        TableInfo::add_references(&mut tables, read_references(&session).await?);
         self.pool.get()?.recycle(session);
         Ok(tables)
     }
 
     async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
-        let statement = Statement::parse(&request.text, DIALECT)?;
+        let text = refine_sql(&request.text, DIALECT, &request.refinement)?;
+        let statement = Statement::parse(&text, DIALECT)?;
         if self.config.read_only && statement.kind == StatementKind::Write {
             return Err(ConnectionError::ReadOnly);
         }
@@ -282,7 +284,8 @@ impl DatabaseDriver for PostgresDriver {
     }
 
     async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {
-        let statement = Statement::parse_read(&request.query.text, DIALECT)?;
+        let text = refine_sql(&request.query.text, DIALECT, &request.query.refinement)?;
+        let statement = Statement::parse_read(&text, DIALECT)?;
         let offset = parse_offset(request.query.cursor.as_deref())? + request.index as usize;
         let lease = self
             .lease(request.query.target.as_deref(), request.query.transaction)
@@ -301,7 +304,8 @@ impl DatabaseDriver for PostgresDriver {
         _columns: Vec<String>,
         path: PathBuf,
     ) -> Result<ExportSummary> {
-        let statement = Statement::parse_read(&request.text, DIALECT)?;
+        let text = refine_sql(&request.text, DIALECT, &request.refinement)?;
+        let statement = Statement::parse_read(&text, DIALECT)?;
         let lease = self
             .lease(request.target.as_deref(), request.transaction)
             .await?;
@@ -362,6 +366,7 @@ async fn read_columns(session: &Session) -> Result<Vec<(TableName, ColumnInfo)>>
             data_type: row.try_get(3)?,
             is_nullable: row.try_get(4)?,
             is_primary_key: row.try_get(5)?,
+            reference: None,
         };
         columns.push((table_name(&row)?, column));
     }
@@ -388,6 +393,32 @@ async fn read_indexes(session: &Session) -> Result<Vec<(TableName, IndexInfo)>> 
         indexes.push((table_name(&row)?, index));
     }
     Ok(indexes)
+}
+
+async fn read_references(session: &Session) -> Result<Vec<(TableName, String, ColumnReference)>> {
+    let query = format!(
+        "SELECT n.nspname::text, c.relname::text, a.attname::text, \
+             rn.nspname::text, r.relname::text, ra.attname::text, current_database()::text \
+         {USER_TABLES} \
+         JOIN pg_constraint k ON k.conrelid = c.oid AND k.contype = 'f' \
+             AND cardinality(k.conkey) = 1 \
+         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.conkey[1] \
+         JOIN pg_class r ON r.oid = k.confrelid \
+         JOIN pg_namespace rn ON rn.oid = r.relnamespace \
+         JOIN pg_attribute ra ON ra.attrelid = r.oid AND ra.attnum = k.confkey[1] \
+         LIMIT {MAX_DESCRIBED_COLUMNS}"
+    );
+    let mut references = Vec::new();
+    for row in session.client().query_typed(&query, &[]).await? {
+        let reference = ColumnReference {
+            schema: row.try_get(3)?,
+            table: row.try_get(4)?,
+            column: row.try_get(5)?,
+            database: row.try_get(6)?,
+        };
+        references.push((table_name(&row)?, row.try_get(2)?, reference));
+    }
+    Ok(references)
 }
 
 fn table_name(row: &tokio_postgres::Row) -> Result<TableName> {

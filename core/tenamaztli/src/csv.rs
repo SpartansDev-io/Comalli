@@ -69,7 +69,7 @@ impl Drop for CsvFile {
     }
 }
 
-fn push_cell(line: &mut String, cell: Option<&str>) {
+pub fn push_cell(line: &mut String, cell: Option<&str>) {
     let Some(text) = cell else { return };
     if text.is_empty() || text.contains([',', '"', '\n', '\r']) {
         line.push('"');

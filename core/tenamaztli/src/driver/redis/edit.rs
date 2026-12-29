@@ -72,7 +72,7 @@ async fn watch(connection: &mut MultiplexedConnection, key: &Key) -> Result<()> 
 }
 
 /// `EXEC` no devuelve nada si la key cambió después del `WATCH`.
-async fn execute(connection: &mut MultiplexedConnection, pipeline: &Pipeline) -> Result<()> {
+pub async fn execute(connection: &mut MultiplexedConnection, pipeline: &Pipeline) -> Result<()> {
     if pipeline.is_empty() {
         return Ok(());
     }
@@ -105,17 +105,23 @@ async fn rename(
     key: &Key,
     name: &str,
 ) -> Result<()> {
+    reject_existing(connection, name).await?;
+    pipeline.cmd("RENAME").arg(key).arg(name);
+    Ok(())
+}
+
+/// Vigila el nombre, por si alguien crea esa key antes de terminar.
+pub async fn reject_existing(connection: &mut MultiplexedConnection, name: &str) -> Result<()> {
     if name.is_empty() {
         return Err(invalid("la key necesita un nombre"));
     }
-    let new_key = name.as_bytes().to_vec();
-    watch(connection, &new_key).await?;
+    watch(connection, &name.as_bytes().to_vec()).await?;
     let is_taken: bool = cmd("EXISTS").arg(name).query_async(connection).await?;
     if is_taken {
-        return Err(invalid(&format!("ya existe la key «{name}»")));
+        Err(invalid(&format!("ya existe la key «{name}»")))
+    } else {
+        Ok(())
     }
-    pipeline.cmd("RENAME").arg(key).arg(name);
-    Ok(())
 }
 
 fn set_expiration(pipeline: &mut Pipeline, key: &Key, cell: &CellChange) -> Result<()> {
@@ -129,7 +135,7 @@ fn set_expiration(pipeline: &mut Pipeline, key: &Key, cell: &CellChange) -> Resu
 }
 
 /// Segundos, o una cantidad con unidad: `90`, `90 s`, `15 m`, `2 h` o `7 d`.
-fn parse_seconds(text: &str) -> Result<i64> {
+pub fn parse_seconds(text: &str) -> Result<i64> {
     let end = text
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(text.len());
@@ -147,7 +153,7 @@ fn parse_seconds(text: &str) -> Result<i64> {
     })
 }
 
-fn invalid(detail: &str) -> ConnectionError {
+pub fn invalid(detail: &str) -> ConnectionError {
     ConnectionError::InvalidQuery {
         detail: detail.into(),
     }

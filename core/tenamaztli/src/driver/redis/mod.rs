@@ -1,6 +1,8 @@
+mod create;
 mod document;
 mod edit;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use async_trait::async_trait;
@@ -17,8 +19,8 @@ use super::{CONNECT_TIMEOUT, DatabaseDriver, PAGE_SIZE, unsupported};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
 use crate::query::{
-    DocumentChange, DocumentFormat, ExportSummary, QueryPage, QueryRequest, RowChange, RowDocument,
-    RowRequest,
+    CellFilter, DeleteRequest, DocumentChange, DocumentFormat, ExportSummary, FilterOperator,
+    InsertRequest, QueryPage, QueryRequest, Refinement, RowChange, RowDocument, RowRequest,
 };
 use crate::route::Route;
 use crate::schema::TableInfo;
@@ -157,9 +159,29 @@ impl DatabaseDriver for RedisDriver {
             })
     }
 
-    /// La base se elige en la configuración de la conexión.
+    /// Los grupos de keys, como `sesion:*`. La base se elige en la configuración.
     async fn list_targets(&self) -> Result<Vec<String>> {
-        Ok(Vec::new())
+        read_namespaces(&mut self.connection.get()?).await
+    }
+
+    async fn insert(&self, request: InsertRequest) -> Result<()> {
+        create::create_key(&mut self.exclusive_connection().await?, &request.text).await
+    }
+
+    async fn delete(&self, request: DeleteRequest) -> Result<()> {
+        if self.config.read_only {
+            return Err(ConnectionError::ReadOnly);
+        }
+        let keys: Vec<Key> = request
+            .row_ids
+            .iter()
+            .map(|id| edit::parse_id(id))
+            .collect::<Result<_>>()?;
+        let mut command = redis::cmd("UNLINK");
+        Ok(command
+            .arg(keys)
+            .exec_async(&mut self.connection.get()?)
+            .await?)
     }
 
     async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {
@@ -201,8 +223,9 @@ impl DatabaseDriver for RedisDriver {
         let mut connection = self.connection.get()?;
         let pattern = request.text.trim();
         let pattern = if pattern.is_empty() { "*" } else { pattern };
+        let kind = kind_filter(&request.refinement)?;
         let cursor = request.cursor.unwrap_or_else(|| FIRST_CURSOR.into());
-        let (next_cursor, keys) = scan(&mut connection, pattern, cursor).await?;
+        let (next_cursor, keys) = scan(&mut connection, pattern, kind, cursor).await?;
         let row_ids = keys.iter().map(edit::row_id).collect();
         let rows = describe(&mut connection, keys).await?;
         Ok(QueryPage {
@@ -222,23 +245,27 @@ impl DatabaseDriver for RedisDriver {
 
 type Key = Vec<u8>;
 
+const NAMESPACE_SCAN_COUNT: usize = 1_000;
+const MAX_NAMESPACE_SCANS: usize = 20;
+const MAX_NAMESPACES: usize = 500;
+
 /// Junta lotes de `SCAN` hasta llenar una página. No se puede cortar un lote sin
 /// perder keys, así que la página puede pasarse un poco del tamaño normal.
 async fn scan(
     connection: &mut MultiplexedConnection,
     pattern: &str,
+    kind: Option<&str>,
     mut cursor: String,
 ) -> Result<(Option<String>, Vec<Key>)> {
     let mut keys = Vec::new();
     for _ in 0..MAX_SCANS_PER_PAGE {
-        let (next, batch): (String, Vec<Key>) = redis::cmd("SCAN")
-            .arg(&cursor)
-            .arg("MATCH")
-            .arg(pattern)
-            .arg("COUNT")
-            .arg(PAGE_SIZE)
-            .query_async(connection)
-            .await?;
+        let mut command = redis::cmd("SCAN");
+        command.arg(&cursor).arg("MATCH").arg(pattern);
+        command.arg("COUNT").arg(PAGE_SIZE);
+        if let Some(kind) = kind {
+            command.arg("TYPE").arg(kind);
+        }
+        let (next, batch): (String, Vec<Key>) = command.query_async(connection).await?;
         keys.extend(batch);
         cursor = next;
         if cursor == FIRST_CURSOR || keys.len() >= PAGE_SIZE {
@@ -249,6 +276,59 @@ async fn scan(
     keys.sort_unstable();
     keys.dedup();
     Ok(((cursor != FIRST_CURSOR).then_some(cursor), keys))
+}
+
+/// Redis solo sabe filtrar por el nombre, que va en el patrón, y por el tipo.
+fn kind_filter(refinement: &Refinement) -> Result<Option<&str>> {
+    match (refinement.filters.as_slice(), &refinement.sort) {
+        ([], None) => Ok(None),
+        (
+            [
+                CellFilter {
+                    column,
+                    operator: FilterOperator::Equals,
+                    value: Some(kind),
+                },
+            ],
+            None,
+        ) if column == "Tipo" => Ok(Some(kind)),
+        _ => Err(ConnectionError::InvalidQuery {
+            detail: "en Redis solo se puede filtrar por un tipo".into(),
+        }),
+    }
+}
+
+/// Lo que va antes del primer `:` de cada key, como patrón. Solo mira una parte
+/// de una base enorme.
+async fn read_namespaces(connection: &mut MultiplexedConnection) -> Result<Vec<String>> {
+    let mut cursor = String::from(FIRST_CURSOR);
+    let mut namespaces = BTreeSet::new();
+    for _ in 0..MAX_NAMESPACE_SCANS {
+        let (next, keys): (String, Vec<Key>) = redis::cmd("SCAN")
+            .arg(&cursor)
+            .arg("COUNT")
+            .arg(NAMESPACE_SCAN_COUNT)
+            .query_async(connection)
+            .await?;
+        namespaces.extend(keys.iter().filter_map(namespace_pattern));
+        cursor = next;
+        if cursor == FIRST_CURSOR || namespaces.len() >= MAX_NAMESPACES {
+            break;
+        }
+    }
+    Ok(namespaces.into_iter().take(MAX_NAMESPACES).collect())
+}
+
+fn namespace_pattern(key: &Key) -> Option<String> {
+    let (name, _) = std::str::from_utf8(key).ok()?.split_once(':')?;
+    let mut pattern = String::new();
+    for c in name.chars() {
+        if ['*', '?', '[', ']', '\\'].contains(&c) {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    Some(pattern + ":*")
 }
 
 async fn describe(

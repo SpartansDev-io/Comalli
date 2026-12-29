@@ -25,8 +25,10 @@ use crate::query::{
     ExportSummary, QueryPage, QueryRequest, RowDocument, RowRequest, TransactionMode,
 };
 use crate::route::Route;
-use crate::schema::{ColumnInfo, IndexInfo, TableInfo, TableName};
-use crate::sql::{EditableColumn, EditableTable, SqlDialect, Statement, StatementKind, identifier};
+use crate::schema::{ColumnInfo, ColumnReference, IndexInfo, TableInfo, TableName};
+use crate::sql::{
+    EditableColumn, EditableTable, SqlDialect, Statement, StatementKind, identifier, refine_sql,
+};
 
 /// `ER_DBACCESS_DENIED`, `ER_ACCESS_DENIED` y `ER_ACCESS_DENIED_NO_PASSWORD`.
 const ACCESS_DENIED_CODES: [u16; 3] = [1044, 1045, 1698];
@@ -305,6 +307,7 @@ impl DatabaseDriver for MySqlDriver {
                         data_type,
                         is_primary_key,
                         is_nullable,
+                        reference: None,
                     };
                     (table_name(table), column)
                 },
@@ -312,11 +315,13 @@ impl DatabaseDriver for MySqlDriver {
             .await?;
         let mut tables = TableInfo::group(columns);
         TableInfo::add_indexes(&mut tables, read_indexes(&mut connection).await?);
+        TableInfo::add_references(&mut tables, read_references(&mut connection).await?);
         Ok(tables)
     }
 
     async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
-        let statement = Statement::parse(&request.text, DIALECT)?;
+        let text = refine_sql(&request.text, DIALECT, &request.refinement)?;
+        let statement = Statement::parse(&text, DIALECT)?;
         if self.config.read_only && statement.kind == StatementKind::Write {
             return Err(ConnectionError::ReadOnly);
         }
@@ -338,7 +343,8 @@ impl DatabaseDriver for MySqlDriver {
     }
 
     async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {
-        let statement = Statement::parse_read(&request.query.text, DIALECT)?;
+        let text = refine_sql(&request.query.text, DIALECT, &request.query.refinement)?;
+        let statement = Statement::parse_read(&text, DIALECT)?;
         let offset = parse_offset(request.query.cursor.as_deref())? + request.index as usize;
         let mut lease = self
             .lease(request.query.target.as_deref(), request.query.transaction)
@@ -354,7 +360,8 @@ impl DatabaseDriver for MySqlDriver {
         _columns: Vec<String>,
         path: PathBuf,
     ) -> Result<ExportSummary> {
-        let statement = Statement::parse_read(&request.text, DIALECT)?;
+        let text = refine_sql(&request.text, DIALECT, &request.refinement)?;
+        let statement = Statement::parse_read(&text, DIALECT)?;
         let mut lease = self
             .lease(request.target.as_deref(), request.transaction)
             .await?;
@@ -442,6 +449,30 @@ async fn read_indexes(connection: &mut Conn) -> Result<Vec<(TableName, IndexInfo
             is_unique,
         };
         (table_name(table), index)
+    });
+    Ok(entries.await?)
+}
+
+async fn read_references(
+    connection: &mut Conn,
+) -> Result<Vec<(TableName, String, ColumnReference)>> {
+    // `MIN` da la única columna de cada llave que solo tiene una.
+    let query = format!(
+        "SELECT table_name, MIN(column_name), MIN(referenced_table_schema),
+                MIN(referenced_table_name), MIN(referenced_column_name)
+         FROM information_schema.key_column_usage
+         WHERE table_schema = DATABASE() AND referenced_table_name IS NOT NULL
+         GROUP BY table_name, constraint_name HAVING COUNT(*) = 1
+         LIMIT {MAX_DESCRIBED_COLUMNS}"
+    );
+    let entries = connection.query_map(query, |(name, column, database, table, target)| {
+        let reference = ColumnReference {
+            database,
+            schema: None,
+            table,
+            column: target,
+        };
+        (table_name(name), column, reference)
     });
     Ok(entries.await?)
 }

@@ -211,6 +211,20 @@ impl<'a> Utf16Converter<'a> {
     }
 }
 
+/// Una sentencia o varias, con sangría y las palabras clave en mayúsculas.
+#[uniffi::export]
+pub fn format_sql(text: &str, dialect: SqlDialect) -> String {
+    let options = sqlformat::FormatOptions {
+        uppercase: Some(true),
+        dialect: match dialect {
+            SqlDialect::MySql => sqlformat::Dialect::Generic,
+            SqlDialect::Postgres => sqlformat::Dialect::PostgreSql,
+        },
+        ..Default::default()
+    };
+    sqlformat::format(text, &sqlformat::QueryParams::None, &options)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

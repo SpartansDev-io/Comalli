@@ -43,6 +43,28 @@ pub fn format_json(text: &str) -> Result<String> {
     Ok(format!("{:#}", parse(text)?))
 }
 
+/// Copia de una fila para crear otra: vacía las columnas que no se pueden repetir,
+/// o las quita si el servidor las pone solo.
+#[uniffi::export]
+pub fn duplicate_row_json(text: &str, columns: &[String], removes: bool) -> Result<String> {
+    let mut row = parse_row(text)?;
+    for column in columns {
+        if removes {
+            row.shift_remove(column);
+        } else if let Some(value) = row.get_mut(column) {
+            *value = Value::Null;
+        }
+    }
+    Ok(format!("{:#}", Value::Object(row)))
+}
+
+/// Una fila por llenar, con sus columnas en orden.
+#[uniffi::export]
+pub fn blank_row_json(columns: Vec<String>) -> String {
+    let fields = columns.into_iter().map(|name| (name, Value::Null));
+    format!("{:#}", Value::Object(fields.collect()))
+}
+
 fn parse(text: &str) -> Result<Value> {
     serde_json::from_str(text).map_err(|error| {
         let (line, column) = (error.line(), error.column());
@@ -99,6 +121,19 @@ mod tests {
                 ("datos".into(), Some(r#""x""#.into())),
                 ("activo".into(), Some("1".into())),
             ]
+        );
+    }
+
+    #[test]
+    fn duplicates_without_the_identifier() {
+        let row = r#"{"id": 1, "a": 2}"#;
+        let blank = blank_row_json(vec!["id".into(), "a".into()]);
+        let copy = duplicate_row_json(row, &["id".into()], false).unwrap();
+        let changes = row_json_changes(&blank, &copy, &[], SqlDialect::MySql).unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            duplicate_row_json(row, &["id".into()], true).unwrap(),
+            "{\n  \"a\": 2\n}"
         );
     }
 

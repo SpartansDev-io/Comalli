@@ -20,6 +20,17 @@ pub struct ColumnInfo {
     pub data_type: String,
     pub is_primary_key: bool,
     pub is_nullable: bool,
+    /// Solo llaves foráneas de una columna: con más no basta un valor.
+    pub reference: Option<ColumnReference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ColumnReference {
+    pub database: String,
+    /// Solo en `PostgreSQL`.
+    pub schema: Option<String>,
+    pub table: String,
+    pub column: String,
 }
 
 #[derive(Debug)]
@@ -48,6 +59,19 @@ impl TableInfo {
             }
         }
         tables
+    }
+
+    pub fn add_references(tables: &mut [Self], entries: Vec<(TableName, String, ColumnReference)>) {
+        for (table, name, reference) in entries {
+            let table = tables.iter_mut().find(|candidate| candidate.is(&table));
+            let column = table.and_then(|table| {
+                let mut columns = table.columns.iter_mut();
+                columns.find(|column| column.name == name)
+            });
+            if let Some(column) = column {
+                column.reference = Some(reference);
+            }
+        }
     }
 
     /// Reparte columnas indexadas que ya vienen ordenadas por índice.

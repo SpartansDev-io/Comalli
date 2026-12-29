@@ -61,6 +61,28 @@ impl KeyDocument {
         })
     }
 
+    /// La base sobre la que se crea una key nueva.
+    pub fn empty(kind: &str) -> Result<Self> {
+        let (kind, value) = match kind {
+            "string" => (Kind::Text, json!("")),
+            "json" => (Kind::Json, Value::Null),
+            "list" => (Kind::List, json!([])),
+            "hash" => (Kind::Hash, json!({})),
+            "set" => (Kind::Set, json!([])),
+            "zset" => (Kind::SortedSet, json!({})),
+            _ => {
+                return Err(invalid(
+                    "el tipo debe ser string, hash, list, set, zset o json",
+                ));
+            }
+        };
+        Ok(Self {
+            kind,
+            value,
+            is_faithful: true,
+        })
+    }
+
     pub fn is_json(&self) -> bool {
         self.kind != Kind::Text
     }

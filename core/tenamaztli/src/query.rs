@@ -24,6 +24,59 @@ pub struct QueryRequest {
     /// `next_cursor` de la página anterior, o nada para la primera.
     pub cursor: Option<String>,
     pub transaction: TransactionMode,
+    pub refinement: Refinement,
+}
+
+/// Filtros y orden elegidos en la tabla, que se suman a lo escrito.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct Refinement {
+    pub filters: Vec<CellFilter>,
+    pub sort: Option<ColumnSort>,
+}
+
+impl Refinement {
+    pub fn is_empty(&self) -> bool {
+        self.filters.is_empty() && self.sort.is_none()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CellFilter {
+    pub column: String,
+    pub operator: FilterOperator,
+    /// Sin valor, compara con `NULL`.
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FilterOperator {
+    Equals,
+    Differs,
+    Contains,
+    AtLeast,
+    AtMost,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ColumnSort {
+    pub column: String,
+    pub is_descending: bool,
+}
+
+/// Documento o key que se crea en `MongoDB` o Redis.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct InsertRequest {
+    pub id: String,
+    pub target: Option<String>,
+    pub text: String,
+}
+
+/// Documentos o keys que se borran en `MongoDB` o Redis.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DeleteRequest {
+    pub id: String,
+    pub target: Option<String>,
+    pub row_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]

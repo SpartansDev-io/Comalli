@@ -5,7 +5,8 @@ use crate::config::ConnectionConfig;
 use crate::driver::create_driver;
 use crate::error::Result;
 use crate::query::{
-    DocumentChange, ExportSummary, QueryPage, QueryRequest, RowChange, RowDocument, RowRequest,
+    DeleteRequest, DocumentChange, ExportSummary, InsertRequest, QueryPage, QueryRequest,
+    RowChange, RowDocument, RowRequest,
 };
 use crate::route::Route;
 use crate::schema::TableInfo;
@@ -75,6 +76,16 @@ impl ConnectionManager {
     /// Guarda un `RowDocument` editado, en `MongoDB` y Redis.
     pub async fn save_document(&self, id: String, change: DocumentChange) -> Result<()> {
         self.registry.save_document(&id, change).await
+    }
+
+    /// Crea un documento de `MongoDB` o una key de Redis.
+    pub async fn insert(&self, id: String, request: InsertRequest) -> Result<()> {
+        self.registry.insert(&id, request).await
+    }
+
+    /// Borra documentos de `MongoDB` o keys de Redis.
+    pub async fn delete(&self, id: String, request: DeleteRequest) -> Result<()> {
+        self.registry.delete(&id, request).await
     }
 
     /// Exporta todo el resultado a un CSV, no solo la página visible. En

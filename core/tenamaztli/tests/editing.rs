@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use mongodb::bson::{Bson, Document, doc};
 use tenamaztli::{
-    CellChange, ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver,
-    DocumentChange, DocumentFormat, Engine, QueryPage, QueryRequest, RowChange, RowDocument,
-    RowRequest,
+    CellChange, CellFilter, ColumnSort, ConnectionConfig, ConnectionError, ConnectionManager,
+    ConnectionObserver, DeleteRequest, DocumentChange, DocumentFormat, Engine, FilterOperator,
+    InsertRequest, QueryPage, QueryRequest, Refinement, RowChange, RowDocument, RowRequest,
 };
 
 const ID: &str = "edicion";
@@ -70,6 +70,50 @@ impl Session {
             ..Default::default()
         };
         self.manager.query(ID.into(), request).await
+    }
+
+    async fn refined(
+        &self,
+        text: &str,
+        (column, operator, value): (&str, FilterOperator, Option<&str>),
+        sort: Option<&str>,
+    ) -> Result<QueryPage, ConnectionError> {
+        let request = QueryRequest {
+            id: text.into(),
+            text: text.into(),
+            target: self.target.clone(),
+            refinement: Refinement {
+                filters: vec![CellFilter {
+                    column: column.into(),
+                    operator,
+                    value: value.map(str::to_owned),
+                }],
+                sort: sort.map(|column| ColumnSort {
+                    column: column.into(),
+                    is_descending: true,
+                }),
+            },
+            ..Default::default()
+        };
+        self.manager.query(ID.into(), request).await
+    }
+
+    async fn insert(&self, text: &str) -> Result<(), ConnectionError> {
+        let request = InsertRequest {
+            id: "crear".into(),
+            target: self.target.clone(),
+            text: text.into(),
+        };
+        self.manager.insert(ID.into(), request).await
+    }
+
+    async fn delete(&self, row_ids: Vec<String>) -> Result<(), ConnectionError> {
+        let request = DeleteRequest {
+            id: "borrar".into(),
+            target: self.target.clone(),
+            row_ids,
+        };
+        self.manager.delete(ID.into(), request).await
     }
 
     async fn document(&self, text: &str, page: &QueryPage) -> Result<RowDocument, ConnectionError> {
@@ -365,5 +409,177 @@ async fn read_only_connections_reject_every_change() {
 
         assert_eq!(cell, Err(ConnectionError::ReadOnly));
         assert_eq!(document, Err(ConnectionError::ReadOnly));
+        let deleted = session.delete(page.row_ids).await;
+        assert_eq!(deleted, Err(ConnectionError::ReadOnly));
+        let inserted = session.insert("{}").await;
+        assert_eq!(inserted, Err(ConnectionError::ReadOnly));
+    }
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mongo_creates_filters_sorts_and_deletes_documents() {
+    mongo_collection("crud").await.unwrap();
+    let session = Session::mongo("crud", false).await.unwrap();
+    session
+        .insert(r#"{"nombre": "Beto (2)", "folio": 9}"#)
+        .await
+        .unwrap();
+    session
+        .insert(r#"{"nombre": "Caro", "folio": "9"}"#)
+        .await
+        .unwrap();
+
+    for (filter, names) in [
+        (
+            ("folio", FilterOperator::Equals, Some("9")),
+            "Caro,Beto (2)",
+        ),
+        (("folio", FilterOperator::Differs, Some("9")), "Ana"),
+        (("folio", FilterOperator::AtMost, Some("8")), "Ana"),
+        (
+            ("nombre", FilterOperator::Contains, Some("beto (")),
+            "Beto (2)",
+        ),
+        (("alta", FilterOperator::Equals, None), "Caro,Beto (2)"),
+        (
+            (
+                "alta",
+                FilterOperator::Equals,
+                Some("2023-11-14T22:13:20.123Z"),
+            ),
+            "Ana",
+        ),
+    ] {
+        let page = session.refined("{}", filter, Some("nombre")).await.unwrap();
+        let index = page.columns.iter().position(|name| name == "nombre");
+        let found: Vec<String> = page
+            .rows
+            .iter()
+            .filter_map(|row| row[index.unwrap()].clone())
+            .collect();
+        assert_eq!(found.join(","), names, "{filter:?}");
+    }
+
+    let doomed = session
+        .refined("{}", ("folio", FilterOperator::Equals, Some("9")), None)
+        .await
+        .unwrap();
+    session.delete(doomed.row_ids).await.unwrap();
+    assert_eq!(session.run("").await.unwrap().rows.len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mongo_hides_the_collection_nobody_can_read() {
+    let session = Session::mongo("celdas", false).await.unwrap();
+    let targets = session.manager.list_targets(ID.into()).await.unwrap();
+    assert!(targets.contains(&"admin.system.users".into()));
+    assert!(!targets.contains(&"config.system.sessions".into()));
+
+    let request = QueryRequest {
+        id: "x".into(),
+        target: Some("config.system.sessions".into()),
+        ..Default::default()
+    };
+    let refused = session.manager.query(ID.into(), request).await;
+    assert!(
+        matches!(&refused, Err(ConnectionError::Server { detail }) if detail.contains("permiso")),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn redis_creates_groups_filters_and_deletes_keys() {
+    let _: i64 = redis_run("DEL nueva:s nueva:h nueva:l nueva:j")
+        .await
+        .unwrap();
+    let session = Session::redis(false).await.unwrap();
+    for text in [
+        r#"{"key": "nueva:s", "tipo": "string", "valor": "hola", "ttl": "2 h"}"#,
+        r#"{"key": "nueva:h", "tipo": "hash", "valor": {"a": "1"}, "ttl": ""}"#,
+        r#"{"key": "nueva:l", "tipo": "list", "valor": ["a", "b"], "ttl": null}"#,
+        r#"{"key": "nueva:j", "tipo": "json", "valor": {"a": 1}}"#,
+    ] {
+        session.insert(text).await.unwrap();
+        assert!(session.insert(text).await.is_err(), "{text}");
+    }
+
+    let expiration: i64 = redis_run("TTL nueva:s").await.unwrap();
+    assert!(expiration > 7_000);
+    let namespaces = session.manager.list_targets(ID.into()).await.unwrap();
+    assert!(namespaces.contains(&"nueva:*".into()));
+    let hashes = session
+        .refined(
+            "nueva:*",
+            ("Tipo", FilterOperator::Equals, Some("hash")),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(hashes.rows.len(), 1);
+    let unsupported = session
+        .refined(
+            "nueva:*",
+            ("Valor", FilterOperator::Equals, Some("a")),
+            None,
+        )
+        .await;
+    assert!(unsupported.is_err());
+
+    let page = session.run("nueva:*").await.unwrap();
+    assert_eq!(page.rows.len(), 4);
+    session.delete(page.row_ids).await.unwrap();
+    assert!(session.run("nueva:*").await.unwrap().rows.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn sql_filters_sorts_and_follows_references() {
+    for (engine, port, username) in [
+        (Engine::MySql, 33306, "root"),
+        (Engine::Postgres, 35432, "postgres"),
+    ] {
+        let session = Session::open(engine, port, Some(username), Some("comalli".into()), false)
+            .await
+            .unwrap();
+        for sql in [
+            "DROP TABLE IF EXISTS filtro_pedidos",
+            "DROP TABLE IF EXISTS filtro_clientes",
+            "CREATE TABLE filtro_clientes (id INT PRIMARY KEY, nombre VARCHAR(20))",
+            "CREATE TABLE filtro_pedidos (id INT PRIMARY KEY, cliente_id INT,
+                FOREIGN KEY (cliente_id) REFERENCES filtro_clientes (id))",
+            "INSERT INTO filtro_clientes VALUES (1, 'Ana'), (2, 'Beto'), (3, NULL)",
+        ] {
+            session.run(sql).await.unwrap();
+        }
+        let all = "SELECT * FROM filtro_clientes";
+        for (sql, filter, ids) in [
+            (all, ("nombre", FilterOperator::Differs, Some("Ana")), "3,2"),
+            (all, ("nombre", FilterOperator::Contains, Some("AN")), "1"),
+            (all, ("nombre", FilterOperator::Equals, None), "3"),
+            (all, ("id", FilterOperator::AtLeast, Some("2")), "3,2"),
+            (
+                "SELECT id, id + 1 AS suma FROM filtro_clientes LIMIT 2",
+                ("suma", FilterOperator::AtMost, Some("9")),
+                "2,1",
+            ),
+        ] {
+            let page = session.refined(sql, filter, Some("id")).await.unwrap();
+            let found: Vec<String> = page.rows.iter().filter_map(|row| row[0].clone()).collect();
+            assert_eq!(found.join(","), ids, "{engine:?} {filter:?}");
+            assert_eq!(page.editable.is_some(), sql == all, "{engine:?} {sql}");
+        }
+
+        let tables = session.manager.describe(ID.into(), Some("comalli".into()));
+        let tables = tables.await.unwrap();
+        let orders = tables.iter().find(|table| table.name == "filtro_pedidos");
+        let reference = orders.unwrap().columns[1].reference.clone().unwrap();
+        assert_eq!(
+            (reference.table.as_str(), reference.column.as_str()),
+            ("filtro_clientes", "id")
+        );
+        assert!(orders.unwrap().columns[0].reference.is_none());
     }
 }

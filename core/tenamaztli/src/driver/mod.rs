@@ -15,8 +15,8 @@ use async_trait::async_trait;
 use crate::config::{ConnectionConfig, Engine};
 use crate::error::{ConnectionError, Result};
 use crate::query::{
-    DocumentChange, DocumentFormat, ExportSummary, QueryPage, QueryRequest, RowChange, RowDocument,
-    RowRequest,
+    DeleteRequest, DocumentChange, DocumentFormat, ExportSummary, InsertRequest, QueryPage,
+    QueryRequest, RowChange, RowDocument, RowRequest,
 };
 use crate::route::Route;
 use crate::schema::TableInfo;
@@ -46,11 +46,17 @@ pub trait DatabaseDriver: Send + Sync {
     /// Soltar el futuro cancela la consulta también en el servidor.
     async fn query(&self, request: QueryRequest) -> Result<QueryPage>;
     async fn full_row(&self, request: RowRequest) -> Result<RowDocument>;
-    /// En SQL los cambios son sentencias, así que estas dos no se usan.
+    /// En SQL los cambios son sentencias, así que estas cuatro no se usan.
     async fn save_cells(&self, _change: RowChange) -> Result<()> {
         Err(unsupported())
     }
     async fn save_document(&self, _change: DocumentChange) -> Result<()> {
+        Err(unsupported())
+    }
+    async fn insert(&self, _request: InsertRequest) -> Result<()> {
+        Err(unsupported())
+    }
+    async fn delete(&self, _request: DeleteRequest) -> Result<()> {
         Err(unsupported())
     }
     /// Escribe el resultado completo, hasta `EXPORT_LIMIT` filas.
