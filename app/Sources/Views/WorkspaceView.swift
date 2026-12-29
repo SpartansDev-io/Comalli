@@ -91,16 +91,8 @@ private struct TabStrip: View {
             Button("Dividir panel", systemImage: "rectangle.split.2x1", action: workspace.toggleSplit)
                 .keyboardShortcut("d")
                 .help("Dividir o unir el panel (⌘D)")
-            Button("Cerrar pestaña", systemImage: "xmark") {
-                if let tab = workspace.selectedTab, workspace.tabs.count > 1 {
-                    workspace.close(tab)
-                } else {
-                    NSApp.terminate(nil)
-                }
-            }
-            .keyboardShortcut("w")
-            .help("Cerrar pestaña (⌘W)")
         }
+        .background { closeShortcut }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
         .padding(.horizontal, 8)
@@ -109,6 +101,21 @@ private struct TabStrip: View {
             Button("Guardar") { renamedTab?.name = newName.trimmed }
             Button("Cancelar", role: .cancel) {}
         }
+    }
+
+    /// Aquí y no en el menú: desde el menú, ⌘W cerraría la pestaña que queda
+    /// detrás de una hoja abierta.
+    private var closeShortcut: some View {
+        Button("Cerrar pestaña") {
+            if let tab = workspace.selectedTab, workspace.tabs.count > 1 {
+                workspace.close(tab)
+            } else {
+                NSApp.terminate(nil)
+            }
+        }
+        .keyboardShortcut("w")
+        .opacity(0)
+        .accessibilityHidden(true)
     }
 
     private func rename(_ tab: QueryTab) {
@@ -121,9 +128,50 @@ private struct TabButton: View {
     let workspace: Workspace
     let tab: QueryTab
     let rename: () -> Void
+    @State private var isHovered = false
+
+    private var isSelected: Bool { workspace.selectedTab?.id == tab.id }
 
     var body: some View {
-        let isSelected = workspace.selectedTab?.id == tab.id
+        HStack(spacing: 0) {
+            if workspace.tabs.count > 1 {
+                closeButton
+            }
+            selectButton
+        }
+        .background(background, in: .rect(cornerRadius: 5))
+        .contentShape(.rect)
+        .onHover { isHovered = $0 }
+        .contextMenu {
+            Button("Cambiar nombre…", action: rename)
+            Button("Cerrar") { workspace.close(tab) }
+                .disabled(workspace.tabs.count == 1)
+        }
+    }
+
+    private var background: Color {
+        if isSelected {
+            return .accentColor.opacity(0.2)
+        }
+        return isHovered ? .primary.opacity(0.06) : .clear
+    }
+
+    /// Ocupa su lugar aunque no se vea, para que el título no salte al pasar el
+    /// cursor.
+    private var closeButton: some View {
+        Button { workspace.close(tab) } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 9, weight: .semibold))
+                .frame(width: 18, height: 18)
+                .contentShape(.rect)
+        }
+        .padding(.leading, 4)
+        .opacity(isSelected || isHovered ? 1 : 0)
+        .help(isSelected ? "Cerrar pestaña (⌘W)" : "Cerrar pestaña")
+        .accessibilityLabel("Cerrar \(tab.title)")
+    }
+
+    private var selectButton: some View {
         Button {
             workspace.selectedTabID = tab.id
         } label: {
@@ -133,17 +181,12 @@ private struct TabButton: View {
                 }
                 Text(tab.title).lineLimit(1)
             }
-            .padding(.horizontal, 10)
+            .padding(.leading, workspace.tabs.count > 1 ? 4 : 10)
+            .padding(.trailing, 10)
             .padding(.vertical, 4)
-            .background(isSelected ? Color.accentColor.opacity(0.2) : .clear, in: .rect(cornerRadius: 5))
             .contentShape(.rect)
         }
         .labelStyle(.titleAndIcon)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .contextMenu {
-            Button("Cambiar nombre…", action: rename)
-            Button("Cerrar") { workspace.close(tab) }
-                .disabled(workspace.tabs.count == 1)
-        }
     }
 }
