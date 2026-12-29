@@ -7,6 +7,7 @@ use mongodb::bson::doc;
 use mysql_async::prelude::Queryable;
 use tenamaztli::{
     ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver, Engine,
+    mongo_uri_config,
 };
 use tokio::net::TcpListener;
 use tokio::task::JoinSet;
@@ -176,6 +177,36 @@ async fn wrong_password_is_reported_as_authentication_error() {
         );
         assert!(!error.to_string().contains("incorrecta"));
     }
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mongo_uri_authenticates_against_its_own_database() {
+    const DATABASE: &str = "comalli_uri";
+    let uri = format!("mongodb://root:{PASSWORD}@127.0.0.1:37017");
+    let admin = mongodb::Client::with_uri_str(uri).await.unwrap();
+    let database = admin.database(DATABASE);
+    database
+        .run_command(doc! { "createUser": "ana", "pwd": "p@ss", "roles": ["readWrite"] })
+        .await
+        .unwrap();
+
+    let uri = format!("mongodb://ana:p%40ss@127.0.0.1:37017/{DATABASE}");
+    let accepted = manager()
+        .test_connection(mongo_uri_config(&uri).unwrap())
+        .await;
+    let wrong_source = mongo_uri_config(&format!("{uri}?authSource=admin")).unwrap();
+    let rejected = manager().test_connection(wrong_source).await;
+    database
+        .run_command(doc! { "dropUser": "ana" })
+        .await
+        .unwrap();
+
+    accepted.unwrap();
+    let Err(ConnectionError::Authentication { detail }) = rejected else {
+        panic!("se esperaba un error de credenciales: {rejected:?}");
+    };
+    assert!(detail.contains("«admin»"), "{detail}");
 }
 
 #[tokio::test]

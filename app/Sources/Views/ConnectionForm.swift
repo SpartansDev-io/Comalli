@@ -32,6 +32,12 @@ struct ConnectionForm: View {
         .onChange(of: profile.isProduction) { _, isProduction in
             profile.isReadOnly = isProduction
         }
+        .onChange(of: profile.host) { previous, current in
+            if ConnectionProfile.isMongoURI(current) {
+                profile.host = previous
+                fill(fromURI: current)
+            }
+        }
         .onChange(of: profile.engine) { previous, current in
             if profile.port == previous.defaultPort {
                 profile.port = current.defaultPort
@@ -53,6 +59,11 @@ struct ConnectionForm: View {
 
     private var serverSection: some View {
         Section("Servidor") {
+            if profile.engine == .mongodb {
+                LabeledContent("Llenar con una URI mongodb://") {
+                    PasteButton(payloadType: String.self) { fill(fromURI: $0.first ?? "") }
+                }
+            }
             TextField("Host", text: $profile.host)
             TextField("Puerto", value: $profile.port, format: .number.grouping(.never))
             TextField("Usuario", text: $profile.username)
@@ -85,8 +96,25 @@ struct ConnectionForm: View {
 
     private func loadPassword() async {
         do {
-            password = try await library.password(for: profile.id)
+            let saved = try await library.password(for: profile.id)
+            // Una URI pegada mientras tanto ya trajo la contraseña.
+            guard !isPasswordLoaded else { return }
+            password = saved
             isPasswordLoaded = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func fill(fromURI uri: String) {
+        do {
+            let config = try mongoUriConfig(uri: uri)
+            profile.useServer(of: config)
+            if let uriPassword = config.password {
+                password = uriPassword
+                isPasswordLoaded = true
+            }
+            errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
         }

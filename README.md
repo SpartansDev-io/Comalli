@@ -4,6 +4,9 @@ Cliente nativo de macOS para MySQL, PostgreSQL, MongoDB y Redis en una sola
 ventana. Requiere macOS 14 o posterior y Apple Silicon.
 
 - Árbol de conexiones por proyecto, con búsqueda, y contraseñas en Keychain.
+- En MongoDB puedes pegar una URI `mongodb://` completa, con el botón o en **Host**, y se
+  llenan los campos. Sin `authSource`, la base de la URI es la de autenticación, como en
+  Mongoose.
 - Editor SQL para MySQL y PostgreSQL, filtros JSON para MongoDB y búsqueda de
   keys con tipo y TTL para Redis. Resultados de 200 filas por página; en Redis puede variar.
 - Pestañas por conexión que se conservan al cerrar la app, con colores,
@@ -201,7 +204,8 @@ copias instaladas no aceptan una firma distinta.
 - Exportar vuelve a ejecutar la consulta: hasta 100,000 filas y 4 minutos. En
   MongoDB usa las columnas de la página visible.
 - Las celdas muestran hasta 2,000 caracteres.
-- MongoDB se conecta a un único host. No acepta URIs `mongodb+srv://`.
+- MongoDB se conecta a un único host. No acepta URIs `mongodb+srv://` ni
+  con varios servidores.
 - Mientras una transacción está abierta, bloquea las filas que cambió. Se deshace
   sola tras 2 min sin actividad, y también si se cancela una consulta. Las tablas
   MyISAM no admiten transacciones: ahí el cambio es inmediato.

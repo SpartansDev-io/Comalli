@@ -92,7 +92,7 @@ pub trait DatabaseDriver: Send + Sync {
     async fn disconnect(&self);
 }
 
-pub use mongo::collection_index_command;
+pub use mongo::{collection_index_command, mongo_uri_config};
 
 pub fn create_driver(config: ConnectionConfig, route: Route) -> Arc<dyn DatabaseDriver> {
     match config.engine {
