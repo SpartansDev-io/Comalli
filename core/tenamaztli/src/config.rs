@@ -18,6 +18,8 @@ pub struct ConnectionConfig {
     /// Redis el índice numérico.
     pub database: Option<String>,
     pub use_tls: bool,
+    /// Hace que el núcleo rechace cualquier escritura.
+    pub read_only: bool,
 }
 
 // Manual para que la contraseña no llegue nunca a un log.
@@ -32,6 +34,7 @@ impl fmt::Debug for ConnectionConfig {
             .field("password", &self.password.as_ref().map(|_| "[oculta]"))
             .field("database", &self.database)
             .field("use_tls", &self.use_tls)
+            .field("read_only", &self.read_only)
             .finish()
     }
 }
@@ -50,6 +53,7 @@ mod tests {
             password: Some("s3cr3ta".into()),
             database: None,
             use_tls: false,
+            read_only: false,
         };
 
         let output = format!("{config:?}");

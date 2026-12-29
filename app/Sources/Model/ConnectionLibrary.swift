@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+struct ConnectionFailure: LocalizedError {
+    let reason: String
+    var errorDescription: String? { reason }
+}
+
 /// Estado de la app: conexiones guardadas y situación de cada una.
 @MainActor
 @Observable
@@ -16,6 +21,8 @@ final class ConnectionLibrary {
     var errorMessage: String?
 
     private var statuses: [UUID: ConnectionStatus] = [:]
+    // La vista crea cada espacio al mostrarlo; observarlo la redibujaría sin fin.
+    @ObservationIgnored private var workspaces: [UUID: QueryWorkspace] = [:]
     private let manager: any ConnectionManagerProtocol
     private let idleClosures: AsyncStream<String>
     private let profileStore: any ProfileStore
@@ -33,8 +40,10 @@ final class ConnectionLibrary {
         self.credentialStore = credentialStore
     }
 
-    var groups: [ProjectGroup] {
-        Dictionary(grouping: profiles) { $0.project.trimmed }
+    func groups(matching search: String = "") -> [ProjectGroup] {
+        let term = search.trimmed
+        let visible = term.isEmpty ? profiles : profiles.filter { $0.matches(term) }
+        return Dictionary(grouping: visible) { $0.project.trimmed }
             .map { project, members in
                 ProjectGroup(name: project, profiles: members.sorted { $0.name < $1.name })
             }
@@ -47,6 +56,13 @@ final class ConnectionLibrary {
 
     func status(of id: UUID) -> ConnectionStatus {
         statuses[id] ?? .inactive
+    }
+
+    func workspace(for profile: ConnectionProfile) -> QueryWorkspace {
+        if let workspace = workspaces[profile.id] { return workspace }
+        let workspace = QueryWorkspace(profile: profile, library: self)
+        workspaces[profile.id] = workspace
+        return workspace
     }
 }
 
@@ -70,12 +86,23 @@ extension ConnectionLibrary {
         updated.append(profile)
         try await credentialStore.setPassword(password.nilIfEmpty, for: profile.id)
         try await replaceProfiles(with: updated)
+        workspaces[profile.id] = nil
         await disconnect(profile.id)
+    }
+
+    func duplicate(_ profile: ConnectionProfile) async {
+        await reportingErrors {
+            var copy = profile
+            copy.id = UUID()
+            copy.name += " (copia)"
+            try await save(copy, password: try await password(for: profile.id))
+        }
     }
 
     func delete(_ id: UUID) async {
         await reportingErrors {
             try await replaceProfiles(with: profiles.filter { $0.id != id })
+            workspaces[id] = nil
             await disconnect(id)
             try await credentialStore.setPassword(nil, for: id)
         }
@@ -123,6 +150,37 @@ extension ConnectionLibrary {
             statuses[id] = .connected(ServerInfo(version: info.version, latencyMs: latency))
         } catch {
             statuses[id] = .failed(error.localizedDescription)
+        }
+    }
+
+    func targets(of profile: ConnectionProfile) async throws -> [String] {
+        try await withConnection(to: profile) {
+            try await manager.listTargets(id: profile.id.uuidString)
+        }
+    }
+
+    func query(_ request: QueryRequest, on profile: ConnectionProfile) async throws -> QueryPage {
+        try await withConnection(to: profile) {
+            try await manager.query(id: profile.id.uuidString, request: request)
+        }
+    }
+
+    /// Abre la conexión si hace falta, por ejemplo tras un cierre por inactividad.
+    private func withConnection<Value: Sendable>(
+        to profile: ConnectionProfile,
+        operation: () async throws -> Value
+    ) async throws -> Value {
+        if !status(of: profile.id).isConnected {
+            await connect(profile)
+        }
+        if case .failed(let reason) = status(of: profile.id) {
+            throw ConnectionFailure(reason: reason)
+        }
+        do {
+            return try await operation()
+        } catch let error as ConnectionError where error.meansConnectionLost {
+            statuses[profile.id] = .failed(error.localizedDescription)
+            throw error
         }
     }
 

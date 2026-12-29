@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::config::ConnectionConfig;
 use crate::driver::create_driver;
 use crate::error::Result;
+use crate::query::{QueryPage, QueryRequest};
 use crate::session::{ServerInfo, SessionRegistry, disconnect, handshake};
 
 /// Avisa a la app de los cierres que ella no pidió.
@@ -36,6 +37,14 @@ impl ConnectionManager {
     /// cierra la conexión.
     pub async fn ping(&self, id: String) -> Result<f64> {
         self.registry.ping(&id).await
+    }
+
+    pub async fn list_targets(&self, id: String) -> Result<Vec<String>> {
+        self.registry.list_targets(&id).await
+    }
+
+    pub async fn query(&self, id: String, request: QueryRequest) -> Result<QueryPage> {
+        self.registry.query(&id, request).await
     }
 
     pub async fn disconnect(&self, id: String) {

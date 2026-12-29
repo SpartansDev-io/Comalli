@@ -26,8 +26,8 @@ struct ConnectionLibraryTests {
         let library = makeLibrary(store: MemoryProfileStore([shop, cache, blog]))
         await library.load()
 
-        #expect(library.groups.map(\.name) == ["Blog", "Tienda"])
-        #expect(library.groups.last?.profiles.map(\.name) == ["Caché", "Pedidos"])
+        #expect(library.groups().map(\.name) == ["Blog", "Tienda"])
+        #expect(library.groups().last?.profiles.map(\.name) == ["Caché", "Pedidos"])
     }
 
     @Test func savesEditsAndDeletesAConnection() async throws {
@@ -47,6 +47,27 @@ struct ConnectionLibraryTests {
         #expect(await credentials.password(for: shop.id) == nil)
     }
 
+    @Test func searchesByNameProjectHostOrEngine() async {
+        let library = makeLibrary(store: MemoryProfileStore([shop, cache, blog]))
+        await library.load()
+
+        #expect(library.groups(matching: "tienda").flatMap(\.profiles).count == 2)
+        #expect(library.groups(matching: "redis").flatMap(\.profiles) == [cache])
+        #expect(library.groups(matching: "nada").isEmpty)
+    }
+
+    @Test func duplicatesAConnectionWithItsPassword() async throws {
+        let library = makeLibrary(store: MemoryProfileStore())
+        await library.load()
+        try await library.save(shop, password: "secreta")
+
+        await library.duplicate(shop)
+
+        let copy = try #require(library.profiles.first { $0.id != shop.id })
+        #expect(copy.name == "Pedidos (copia)")
+        #expect(try await library.password(for: copy.id) == "secreta")
+    }
+
     @Test func keepsSeveralConnectionsActiveAtOnce() async {
         let library = makeLibrary(store: MemoryProfileStore([shop, cache, blog]))
         await library.load()
@@ -62,10 +83,10 @@ struct ConnectionLibraryTests {
     }
 
     @Test func showsTheReasonWhenConnectingFails() async {
-        let library = makeLibrary(store: MemoryProfileStore([shop]), failure: .Timeout)
+        let library = makeLibrary(store: MemoryProfileStore([shop]), failure: .Timeout(seconds: 5))
         await library.connect(shop)
 
-        let message = ConnectionError.Timeout.localizedDescription
+        let message = ConnectionError.Timeout(seconds: 5).localizedDescription
         #expect(library.status(of: shop.id) == .failed(message))
         #expect(message.contains("5 segundos"))
     }

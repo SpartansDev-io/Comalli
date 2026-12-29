@@ -68,6 +68,8 @@ Antes de cada commit, `make lint` y `make test` deben pasar.
 - Nunca guardar ni registrar en logs contraseñas o URIs con credenciales. Las
   contraseñas viven solo en Keychain; el JSON de conexiones no las incluye.
 - Redis: usar `SCAN`, nunca `KEYS`.
-- Toda lectura de datos lleva límite.
+- Toda lectura de datos lleva límite: 200 filas por página.
+- El modo de solo lectura se aplica en el núcleo, nunca solo en la interfaz. En
+  MySQL son dos barreras: el tipo de sentencia y una sesión `READ ONLY`.
 - Conexiones lazy, máximo 5 por servidor, timeout de 5 s y cierre tras 5 min de
   inactividad.

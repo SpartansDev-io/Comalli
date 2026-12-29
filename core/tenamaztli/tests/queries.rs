@@ -1,0 +1,267 @@
+//! Consultas contra los servidores de `docker-compose.yml`. Se ejecutan con
+//! `make test-integration`.
+
+use std::sync::Arc;
+
+use tenamaztli::{
+    ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver, Engine, QueryPage,
+    QueryRequest,
+};
+
+const ID: &str = "consulta";
+const PASSWORD: &str = "comalli-test";
+
+struct SilentObserver;
+
+impl ConnectionObserver for SilentObserver {
+    fn connection_closed_by_inactivity(&self, _id: String) {}
+}
+
+struct Session {
+    manager: ConnectionManager,
+    target: Option<String>,
+}
+
+impl Session {
+    async fn open(engine: Engine, read_only: bool) -> Result<Self, ConnectionError> {
+        let (port, username, target) = match engine {
+            Engine::MySql => (33306, Some("root"), Some("comalli")),
+            Engine::MongoDb => (37017, Some("root"), Some("tienda.pedidos")),
+            Engine::Redis => (36379, None, None),
+        };
+        let manager = ConnectionManager::new(Arc::new(SilentObserver));
+        let config = ConnectionConfig {
+            engine,
+            host: "127.0.0.1".into(),
+            port,
+            username: username.map(str::to_owned),
+            password: Some(PASSWORD.into()),
+            database: None,
+            use_tls: false,
+            read_only,
+        };
+        manager.connect(ID.into(), config).await?;
+        Ok(Self {
+            manager,
+            target: target.map(str::to_owned),
+        })
+    }
+
+    async fn page(&self, text: &str, cursor: Option<String>) -> Result<QueryPage, ConnectionError> {
+        let request = QueryRequest {
+            text: text.into(),
+            target: self.target.clone(),
+            cursor,
+        };
+        self.manager.query(ID.into(), request).await
+    }
+
+    async fn run(&self, text: &str) -> Result<QueryPage, ConnectionError> {
+        self.page(text, None).await
+    }
+}
+
+fn text(value: &str) -> Option<String> {
+    Some(value.into())
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_pages_through_two_hundred_rows_at_a_time() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+    let numbers = "WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 450)
+         SELECT i, i FROM n ORDER BY i DESC; ";
+
+    let first = session.run(numbers).await.unwrap();
+    let second = session.page(numbers, first.next_cursor).await.unwrap();
+    let third = session.page(numbers, second.next_cursor).await.unwrap();
+
+    assert_eq!(first.columns, ["i", "i"]);
+    assert_eq!((first.rows.len(), second.rows.len()), (200, 200));
+    assert_eq!(second.rows[0], [text("250"), text("250")]);
+    assert_eq!((third.rows.len(), third.next_cursor), (50, None));
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_respects_the_limit_of_the_query_itself() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+
+    let page = session
+        .run("SELECT table_name FROM information_schema.tables LIMIT 3 -- fin")
+        .await
+        .unwrap();
+
+    assert_eq!((page.rows.len(), page.next_cursor), (3, None));
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_writes_report_affected_rows() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+    session
+        .run("DROP TABLE IF EXISTS escribible")
+        .await
+        .unwrap();
+    session
+        .run("CREATE TABLE escribible (id INT, dia DATE, foto BLOB)")
+        .await
+        .unwrap();
+
+    let insert = "INSERT INTO escribible VALUES (1, '2026-12-28', 0xFF00), (2, NULL, NULL)";
+    let written = session.run(insert).await.unwrap();
+    let read = session.run("SELECT * FROM escribible ORDER BY id").await;
+
+    assert_eq!(written.affected_rows, Some(2));
+    assert_eq!(
+        read.unwrap().rows,
+        [
+            vec![text("1"), text("2026-12-28"), text("0xff00")],
+            vec![text("2"), None, None]
+        ]
+    );
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_read_only_connection_cannot_be_tricked_into_writing() {
+    let writer = Session::open(Engine::MySql, false).await.unwrap();
+    writer.run("DROP TABLE IF EXISTS protegida").await.unwrap();
+    writer.run("CREATE TABLE protegida (id INT)").await.unwrap();
+    writer
+        .run("INSERT INTO protegida VALUES (1)")
+        .await
+        .unwrap();
+    writer.run("DROP FUNCTION IF EXISTS borra").await.unwrap();
+    writer
+        .run(
+            "CREATE FUNCTION borra() RETURNS INT DETERMINISTIC MODIFIES SQL DATA
+             BEGIN DELETE FROM protegida; RETURN 1; END",
+        )
+        .await
+        .unwrap();
+    let reader = Session::open(Engine::MySql, true).await.unwrap();
+
+    for direct in [
+        "DELETE FROM protegida",
+        "SET SESSION TRANSACTION READ WRITE",
+        "/*! DELETE FROM protegida */",
+    ] {
+        let outcome = reader.run(direct).await;
+        assert_eq!(outcome, Err(ConnectionError::ReadOnly), "{direct}");
+    }
+    for disguised in [
+        "SELECT 1; DELETE FROM protegida",
+        "SELECT 1) LIMIT 1; DELETE FROM protegida; (SELECT 1",
+        "SHOW TABLES; DELETE FROM protegida",
+        "WITH x AS (SELECT 1) DELETE FROM protegida",
+        "SELECT borra()",
+        "SELECT 1 INTO OUTFILE '/tmp/comalli'",
+    ] {
+        let outcome = reader.run(disguised).await;
+        assert!(
+            matches!(outcome, Err(ConnectionError::Server { .. })),
+            "{disguised}: {outcome:?}"
+        );
+    }
+
+    let survivors = reader.run("SELECT * FROM protegida").await.unwrap();
+    assert_eq!(survivors.rows.len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_lists_databases_and_paginates_listings() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+
+    let databases = session.manager.list_targets(ID.into()).await.unwrap();
+    let first = session.run("SHOW VARIABLES").await.unwrap();
+    let second = session
+        .page("SHOW VARIABLES", first.next_cursor)
+        .await
+        .unwrap();
+
+    assert!(databases.contains(&"comalli".into()));
+    assert_eq!(first.rows.len(), 200);
+    assert_ne!(first.rows[0], second.rows[0]);
+}
+
+async fn seed_mongo() -> mongodb::error::Result<()> {
+    let uri = format!("mongodb://root:{PASSWORD}@127.0.0.1:37017");
+    let client = mongodb::Client::with_uri_str(uri).await?;
+    let orders = client
+        .database("tienda")
+        .collection::<mongodb::bson::Document>("pedidos");
+    orders.drop().await?;
+    let documents = (0..450).map(|n| mongodb::bson::doc! { "folio": n, "pagado": n % 2 == 0 });
+    orders.insert_many(documents).await?;
+    client.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mongo_filters_and_paginates_a_collection() {
+    seed_mongo().await.unwrap();
+    let session = Session::open(Engine::MongoDb, true).await.unwrap();
+
+    let targets = session.manager.list_targets(ID.into()).await.unwrap();
+    let first = session.run(r#"{"pagado": true}"#).await.unwrap();
+    let second = session
+        .page(r#"{"pagado": true}"#, first.next_cursor)
+        .await
+        .unwrap();
+    let invalid = session.run("{pagado: true}").await;
+
+    assert!(targets.contains(&"tienda.pedidos".into()));
+    assert_eq!(first.columns, ["_id", "folio", "pagado"]);
+    assert_eq!(first.rows[1][1..], [text("2"), text("true")]);
+    assert_eq!((first.rows.len(), second.rows.len()), (200, 25));
+    assert_eq!(second.next_cursor, None);
+    assert!(matches!(invalid, Err(ConnectionError::InvalidQuery { .. })));
+}
+
+async fn seed_redis() -> redis::RedisResult<()> {
+    let uri = format!("redis://:{PASSWORD}@127.0.0.1:36379");
+    let mut connection = redis::Client::open(uri)?
+        .get_multiplexed_async_connection()
+        .await?;
+    let mut pipeline = redis::pipe();
+    for n in 0..1_000 {
+        pipeline.cmd("SET").arg(format!("visita:{n}")).arg(n);
+    }
+    pipeline.cmd("SETEX").arg("sesion:1").arg(3600).arg("ana");
+    pipeline.cmd("DEL").arg("cola:1");
+    pipeline.cmd("RPUSH").arg("cola:1").arg("a").arg("b");
+    pipeline.exec_async(&mut connection).await
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn redis_scans_every_key_and_shows_type_ttl_and_preview() {
+    seed_redis().await.unwrap();
+    let session = Session::open(Engine::Redis, true).await.unwrap();
+
+    let mut keys = std::collections::HashSet::new();
+    let mut cursor = None;
+    loop {
+        let page = session.page("visita:*", cursor).await.unwrap();
+        assert!(page.rows.len() < 600, "{}", page.rows.len());
+        keys.extend(page.rows.into_iter().map(|row| row[0].clone()));
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    let session_key = session.run("sesion:*").await.unwrap();
+    let queue = session.run("cola:*").await.unwrap();
+
+    assert_eq!(keys.len(), 1_000);
+    assert_eq!(session_key.rows[0][1], text("string"));
+    assert!(session_key.rows[0][2].as_deref() > Some("3500 s"));
+    assert_eq!(session_key.rows[0][3], text("ana"));
+    assert_eq!(
+        queue.rows[0][1..],
+        [text("list"), text("sin expiración"), text("2 elementos")]
+    );
+}

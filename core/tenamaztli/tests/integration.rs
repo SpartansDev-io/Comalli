@@ -39,6 +39,7 @@ fn config(engine: Engine) -> ConnectionConfig {
         password: Some(PASSWORD.into()),
         database: None,
         use_tls: false,
+        read_only: false,
     }
 }
 

@@ -49,7 +49,7 @@ struct ContentView: View {
 
     @ViewBuilder private var detail: some View {
         if let profile = library.profile(id: selection) {
-            ConnectionDetail(
+            ConnectionScreen(
                 profile: profile,
                 edit: { editedProfile = profile },
                 delete: { profileToDelete = profile }

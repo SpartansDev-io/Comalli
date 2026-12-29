@@ -241,6 +241,7 @@ dependencies = [
  "rand 0.9.5",
  "serde",
  "serde_bytes",
+ "serde_json",
  "simdutf8",
  "thiserror",
  "time",
@@ -2110,12 +2111,14 @@ dependencies = [
 
 [[package]]
 name = "tenamaztli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
+ "bson",
  "mongodb",
  "mysql_async",
  "redis",
+ "serde_json",
  "thiserror",
  "tokio",
  "uniffi",
@@ -2403,7 +2406,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "uniffi",
 ]

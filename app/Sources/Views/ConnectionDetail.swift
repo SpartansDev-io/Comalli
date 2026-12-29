@@ -3,8 +3,6 @@ import SwiftUI
 struct ConnectionDetail: View {
     @Environment(ConnectionLibrary.self) private var library
     let profile: ConnectionProfile
-    let edit: () -> Void
-    let delete: () -> Void
 
     var body: some View {
         let status = library.status(of: profile.id)
@@ -32,17 +30,10 @@ struct ConnectionDetail: View {
                     LabeledContent(profile.engine.databaseFieldLabel, value: database)
                 }
                 LabeledContent("TLS", value: profile.usesTLS ? "Sí" : "No")
+                LabeledContent("Solo lectura", value: profile.isReadOnly ? "Sí" : "No")
             }
         }
         .formStyle(.grouped)
-        .navigationTitle(profile.name)
-        .toolbar {
-            ConnectionToggle(profile: profile)
-            Button("Editar", systemImage: "pencil", action: edit)
-                .disabled(status == .connecting)
-            Button("Borrar", systemImage: "trash", action: delete)
-                .disabled(status == .connecting)
-        }
     }
 
     @ViewBuilder

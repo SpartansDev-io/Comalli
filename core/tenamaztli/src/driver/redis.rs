@@ -5,10 +5,19 @@ use redis::{
     RedisConnectionInfo, RedisError,
 };
 
+use super::cell::bytes_cell;
 use super::slot::Slot;
-use super::{CONNECT_TIMEOUT, DatabaseDriver};
+use super::{CONNECT_TIMEOUT, DatabaseDriver, PAGE_SIZE};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
+use crate::query::{QueryPage, QueryRequest};
+
+const FIRST_CURSOR: &str = "0";
+/// Un patrón con pocas coincidencias devuelve muchos lotes vacíos; este tope
+/// evita recorrer millones de keys en una sola página.
+const MAX_SCANS_PER_PAGE: usize = 50;
+const PREVIEW_BYTES: usize = 200;
+const NO_EXPIRATION: i64 = -1;
 
 /// Usa un solo socket: el cliente multiplexa todos los comandos sobre él.
 pub struct RedisDriver {
@@ -97,9 +106,142 @@ impl DatabaseDriver for RedisDriver {
             })
     }
 
+    /// La base se elige en la configuración de la conexión.
+    async fn list_targets(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
+        let mut connection = self.connection.get()?;
+        let pattern = request.text.trim();
+        let pattern = if pattern.is_empty() { "*" } else { pattern };
+        let cursor = request.cursor.unwrap_or_else(|| FIRST_CURSOR.into());
+        let (next_cursor, keys) = scan(&mut connection, pattern, cursor).await?;
+        let rows = describe(&mut connection, keys).await?;
+        Ok(QueryPage {
+            columns: ["Key", "Tipo", "TTL", "Valor"].map(str::to_owned).to_vec(),
+            rows,
+            next_cursor,
+            affected_rows: None,
+        })
+    }
+
     async fn disconnect(&self) {
         // El socket se cierra al soltar el último handle.
         drop(self.connection.take());
+    }
+}
+
+type Key = Vec<u8>;
+
+/// Junta lotes de `SCAN` hasta llenar una página. No se puede cortar un lote sin
+/// perder keys, así que la página puede pasarse un poco del tamaño normal.
+async fn scan(
+    connection: &mut MultiplexedConnection,
+    pattern: &str,
+    mut cursor: String,
+) -> Result<(Option<String>, Vec<Key>)> {
+    let mut keys = Vec::new();
+    for _ in 0..MAX_SCANS_PER_PAGE {
+        let (next, batch): (String, Vec<Key>) = redis::cmd("SCAN")
+            .arg(&cursor)
+            .arg("MATCH")
+            .arg(pattern)
+            .arg("COUNT")
+            .arg(PAGE_SIZE)
+            .query_async(connection)
+            .await?;
+        keys.extend(batch);
+        cursor = next;
+        if cursor == FIRST_CURSOR || keys.len() >= PAGE_SIZE {
+            break;
+        }
+    }
+    // `SCAN` puede repetir keys.
+    keys.sort_unstable();
+    keys.dedup();
+    Ok(((cursor != FIRST_CURSOR).then_some(cursor), keys))
+}
+
+async fn describe(
+    connection: &mut MultiplexedConnection,
+    keys: Vec<Key>,
+) -> Result<Vec<Vec<Option<String>>>> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut metadata = redis::pipe();
+    for key in &keys {
+        metadata.cmd("TYPE").arg(key).cmd("PTTL").arg(key);
+    }
+    let metadata: Vec<(String, i64)> = pairs(metadata.query_async(connection).await?);
+
+    let mut previews = redis::pipe();
+    for (key, (kind, _)) in keys.iter().zip(&metadata) {
+        add_preview(&mut previews, kind, key);
+    }
+    // Una key puede expirar o cambiar de tipo entre los dos pasos; ese error no
+    // debe tirar la página completa.
+    previews.ignore_errors();
+    let previews: Vec<redis::RedisResult<redis::Value>> = previews.query_async(connection).await?;
+
+    Ok(keys
+        .into_iter()
+        .zip(metadata)
+        .zip(previews)
+        .map(|((key, (kind, ttl)), preview)| {
+            vec![
+                Some(bytes_cell(key)),
+                Some(kind),
+                Some(ttl_cell(ttl)),
+                preview.ok().and_then(preview_cell),
+            ]
+        })
+        .collect())
+}
+
+fn pairs(replies: Vec<redis::Value>) -> Vec<(String, i64)> {
+    replies
+        .as_chunks()
+        .0
+        .iter()
+        .map(|[kind, ttl]| {
+            let kind = redis::from_redis_value_ref(kind).unwrap_or_default();
+            let ttl = redis::from_redis_value_ref(ttl).unwrap_or(NO_EXPIRATION);
+            (kind, ttl)
+        })
+        .collect()
+}
+
+fn add_preview(pipeline: &mut redis::Pipeline, kind: &str, key: &Key) {
+    let size_command = match kind {
+        "hash" => "HLEN",
+        "list" => "LLEN",
+        "set" => "SCARD",
+        "zset" => "ZCARD",
+        "stream" => "XLEN",
+        "string" => {
+            pipeline.cmd("GETRANGE").arg(key).arg(0).arg(PREVIEW_BYTES);
+            return;
+        }
+        _ => "TYPE",
+    };
+    pipeline.cmd(size_command).arg(key);
+}
+
+fn preview_cell(value: redis::Value) -> Option<String> {
+    match value {
+        redis::Value::Int(count) => Some(format!("{count} elementos")),
+        redis::Value::BulkString(bytes) => Some(bytes_cell(bytes)),
+        _ => None,
+    }
+}
+
+fn ttl_cell(milliseconds: i64) -> String {
+    if milliseconds == NO_EXPIRATION {
+        "sin expiración".into()
+    } else {
+        format!("{} s", milliseconds.max(0) / 1000)
     }
 }
 

@@ -1,14 +1,24 @@
 use async_trait::async_trait;
-use mysql_async::prelude::Queryable;
-use mysql_async::{Error, OptsBuilder, Pool, PoolConstraints, PoolOpts, SslOpts};
+use mysql_async::prelude::{Protocol, Queryable};
+use mysql_async::{
+    Conn, Error, OptsBuilder, Pool, PoolConstraints, PoolOpts, QueryResult, Row, SslOpts,
+};
 
+use super::cell::value_cell;
 use super::slot::Slot;
-use super::{DatabaseDriver, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER};
+use super::sql::{Statement, StatementKind};
+use super::{
+    DatabaseDriver, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER, PAGE_SIZE, QUERY_TIMEOUT,
+    next_offset, parse_offset,
+};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
+use crate::query::{QueryPage, QueryRequest};
 
 /// `ER_DBACCESS_DENIED`, `ER_ACCESS_DENIED` y `ER_ACCESS_DENIED_NO_PASSWORD`.
 const ACCESS_DENIED_CODES: [u16; 3] = [1044, 1045, 1698];
+
+const UNSUPPORTED_PREPARED_STATEMENT: u16 = 1295;
 
 pub struct MySqlDriver {
     config: ConnectionConfig,
@@ -43,7 +53,33 @@ impl MySqlDriver {
             // Sin esto el driver abre un segundo socket para migrar a uno Unix.
             .prefer_socket(false)
             .ssl_opts(config.use_tls.then(SslOpts::default))
+            // Las consultas del editor rara vez se repiten: guardarlas gasta RAM
+            // aquí y en el servidor.
+            .stmt_cache_size(0)
+            .setup(self.session_setup())
             .pool_opts(pool_options))
+    }
+
+    /// El comentario ejecutable hace que `MariaDB`, que no conoce esa variable,
+    /// la ignore en lugar de rechazar la conexión.
+    fn session_setup(&self) -> Vec<String> {
+        let limit = QUERY_TIMEOUT.as_millis();
+        let mut setup = vec![format!(
+            "SET /*!50704 SESSION max_execution_time = {limit}, */ @comalli = 1"
+        )];
+        if self.config.read_only {
+            setup.push("SET SESSION TRANSACTION READ ONLY".into());
+        }
+        setup
+    }
+
+    async fn connection(&self, target: Option<&str>) -> Result<Conn> {
+        let mut connection = self.pool.get()?.get_conn().await?;
+        if let Some(database) = target.or(self.config.database.as_deref()) {
+            let quoted = database.replace('`', "``");
+            connection.query_drop(format!("USE `{quoted}`")).await?;
+        }
+        Ok(connection)
     }
 }
 
@@ -69,12 +105,80 @@ impl DatabaseDriver for MySqlDriver {
             })
     }
 
+    async fn list_targets(&self) -> Result<Vec<String>> {
+        let mut connection = self.pool.get()?.get_conn().await?;
+        Ok(connection.query("SHOW DATABASES").await?)
+    }
+
+    async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
+        let statement = Statement::parse(&request.text)?;
+        if self.config.read_only && statement.kind == StatementKind::Write {
+            return Err(ConnectionError::ReadOnly);
+        }
+        let offset = parse_offset(request.cursor.as_deref())?;
+        let mut connection = self.connection(request.target.as_deref()).await?;
+        let sql = statement.page_sql(offset, PAGE_SIZE + 1);
+        match connection.exec_iter(&sql, ()).await {
+            Ok(result) => read_page(result, statement.kind, offset).await,
+            Err(error) if needs_text_protocol(&error) && !self.config.read_only => {
+                read_page(connection.query_iter(sql).await?, statement.kind, offset).await
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
     async fn disconnect(&self) {
         if let Some(pool) = self.pool.take() {
             // Un fallo al despedirse no es accionable: el socket ya se soltó.
             let _ = pool.disconnect().await;
         }
     }
+}
+
+/// Las consultas se preparan porque así el servidor rechaza varias instrucciones
+/// juntas, que permitirían esquivar el modo de solo lectura. Algunas sentencias,
+/// como `CREATE FUNCTION`, no se pueden preparar.
+fn needs_text_protocol(error: &Error) -> bool {
+    matches!(error, Error::Server(server) if server.code == UNSUPPORTED_PREPARED_STATEMENT)
+}
+
+async fn read_page<P: Protocol>(
+    mut result: QueryResult<'_, '_, P>,
+    kind: StatementKind,
+    offset: usize,
+) -> Result<QueryPage> {
+    let columns: Vec<String> = result.columns().map_or_else(Vec::new, |columns| {
+        columns.iter().map(|c| c.name_str().into_owned()).collect()
+    });
+    let mut to_skip = match kind {
+        StatementKind::Listing => offset,
+        StatementKind::Select | StatementKind::Write => 0,
+    };
+    let mut fetched = 0;
+    let mut rows = Vec::new();
+    while let Some(row) = result.next().await? {
+        if to_skip > 0 {
+            to_skip -= 1;
+            continue;
+        }
+        fetched += 1;
+        if rows.len() < PAGE_SIZE {
+            rows.push(row_cells(row));
+        }
+    }
+    let affected_rows = (kind == StatementKind::Write).then(|| result.affected_rows());
+    Ok(QueryPage {
+        columns,
+        rows,
+        next_cursor: next_offset(offset, fetched),
+        affected_rows,
+    })
+}
+
+fn row_cells(mut row: Row) -> Vec<Option<String>> {
+    (0..row.len())
+        .map(|index| row.take(index).and_then(value_cell))
+        .collect()
 }
 
 impl From<Error> for ConnectionError {

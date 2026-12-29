@@ -21,6 +21,23 @@ final class FakeManager: ConnectionManagerProtocol {
         try respond().latencyMs
     }
 
+    func listTargets(id: String) async throws -> [String] {
+        _ = try respond()
+        return ["mysql", "tienda"]
+    }
+
+    /// Simula una tabla de tres páginas cuya única celda dice qué se pidió.
+    func query(id: String, request: QueryRequest) async throws -> QueryPage {
+        _ = try respond()
+        let page = request.cursor.flatMap(Int.init) ?? 0
+        return QueryPage(
+            columns: ["eco"],
+            rows: [["\(request.target ?? "-"):\(request.text):\(page)"]],
+            nextCursor: page < 2 ? String(page + 1) : nil,
+            affectedRows: nil
+        )
+    }
+
     func disconnect(id: String) async {}
 
     private func respond() throws -> ServerInfo {

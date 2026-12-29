@@ -1,7 +1,9 @@
+mod cell;
 mod mongo;
 mod mysql;
 mod redis;
 mod slot;
+mod sql;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,11 +11,14 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use crate::config::{ConnectionConfig, Engine};
-use crate::error::Result;
+use crate::error::{ConnectionError, Result};
+use crate::query::{QueryPage, QueryRequest};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Los sockets se abren solo si hay operaciones simultáneas que los necesiten.
 pub const MAX_CONNECTIONS_PER_SERVER: usize = 5;
+pub const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
+pub const PAGE_SIZE: usize = 200;
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// Contrato común de los motores. Crear un driver no abre sockets: eso ocurre
@@ -24,6 +29,9 @@ pub trait DatabaseDriver: Send + Sync {
     async fn connect(&self) -> Result<()>;
     async fn ping(&self) -> Result<()>;
     async fn server_version(&self) -> Result<String>;
+    /// Bases de datos o colecciones sobre las que se puede consultar.
+    async fn list_targets(&self) -> Result<Vec<String>>;
+    async fn query(&self, request: QueryRequest) -> Result<QueryPage>;
     async fn disconnect(&self);
 }
 
@@ -33,4 +41,19 @@ pub fn create_driver(config: ConnectionConfig) -> Arc<dyn DatabaseDriver> {
         Engine::MongoDb => Arc::new(mongo::MongoDriver::new(config)),
         Engine::Redis => Arc::new(redis::RedisDriver::new(config)),
     }
+}
+
+/// Posición desde la que continúa una página, para los motores que paginan por
+/// desplazamiento.
+fn parse_offset(cursor: Option<&str>) -> Result<usize> {
+    cursor.map_or(Ok(0), |text| {
+        text.parse().map_err(|_| ConnectionError::InvalidQuery {
+            detail: "cursor de página inválido".into(),
+        })
+    })
+}
+
+/// Los motores piden una fila de más; si llegó, hay otra página.
+fn next_offset(offset: usize, fetched: usize) -> Option<String> {
+    (fetched > PAGE_SIZE).then(|| (offset + PAGE_SIZE).to_string())
 }

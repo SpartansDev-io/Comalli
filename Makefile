@@ -25,7 +25,7 @@ test:
 
 test-integration:
 	docker compose up --detach --wait
-	cd core && cargo test --package tenamaztli --test integration --locked -- --ignored --test-threads=1; \
+	cd core && cargo test --package tenamaztli --test '*' --locked -- --ignored --test-threads=1; \
 		status=$$?; cd .. && docker compose down; exit $$status
 
 xcframework:

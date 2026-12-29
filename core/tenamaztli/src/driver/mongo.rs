@@ -2,16 +2,21 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use mongodb::Client;
-use mongodb::bson::{Document, doc};
+use mongodb::bson::{Bson, Document, doc};
 use mongodb::error::{Error, ErrorKind};
 use mongodb::options::{
     ClientOptions, Credential, ServerAddress, ServerMonitoringMode, Tls, TlsOptions,
 };
 
+use super::cell::text_cell;
 use super::slot::Slot;
-use super::{DatabaseDriver, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER};
+use super::{
+    DatabaseDriver, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER, PAGE_SIZE, QUERY_TIMEOUT,
+    next_offset, parse_offset,
+};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
+use crate::query::{QueryPage, QueryRequest};
 
 const APP_NAME: &str = "Comalli";
 const DEFAULT_AUTH_DATABASE: &str = "admin";
@@ -20,6 +25,9 @@ const DEFAULT_AUTH_DATABASE: &str = "admin";
 const SERVER_SELECTION_TIMEOUT: Duration = Duration::from_secs(4);
 /// El driver abre un socket de monitoreo aparte del pool, y también cuenta.
 const MAX_POOL_SIZE: u32 = MAX_CONNECTIONS_PER_SERVER as u32 - 1;
+
+/// Documentos con claves dinámicas podrían generar miles de columnas.
+const MAX_COLUMNS: usize = 100;
 
 pub struct MongoDriver {
     config: ConnectionConfig,
@@ -106,11 +114,105 @@ impl DatabaseDriver for MongoDriver {
             })
     }
 
+    async fn list_targets(&self) -> Result<Vec<String>> {
+        let client = self.client.get()?;
+        let mut targets = Vec::new();
+        for database in client.list_database_names().await? {
+            let collections = client.database(&database).list_collection_names().await?;
+            targets.extend(collections.iter().map(|name| format!("{database}.{name}")));
+        }
+        targets.sort_unstable();
+        Ok(targets)
+    }
+
+    async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
+        let (database, collection) = split_target(request.target.as_deref())?;
+        let offset = parse_offset(request.cursor.as_deref())?;
+        let mut cursor = self
+            .client
+            .get()?
+            .database(database)
+            .collection::<Document>(collection)
+            .find(parse_filter(&request.text)?)
+            .skip(offset as u64)
+            .limit(PAGE_SIZE as i64 + 1)
+            .max_time(QUERY_TIMEOUT)
+            .await?;
+        let mut documents = Vec::new();
+        while cursor.advance().await? {
+            documents.push(cursor.deserialize_current()?);
+        }
+        let next_cursor = next_offset(offset, documents.len());
+        documents.truncate(PAGE_SIZE);
+        Ok(tabulate(documents, next_cursor))
+    }
+
     async fn disconnect(&self) {
         if let Some(client) = self.client.take() {
             client.shutdown().await;
         }
     }
+}
+
+fn invalid_query(detail: impl ToString) -> ConnectionError {
+    ConnectionError::InvalidQuery {
+        detail: detail.to_string(),
+    }
+}
+
+fn split_target(target: Option<&str>) -> Result<(&str, &str)> {
+    target
+        .and_then(|target| target.split_once('.'))
+        .ok_or_else(|| invalid_query("elige una colección"))
+}
+
+/// Acepta JSON extendido, por ejemplo `{"_id": {"$oid": "…"}}`.
+fn parse_filter(text: &str) -> Result<Document> {
+    if text.trim().is_empty() {
+        return Ok(Document::new());
+    }
+    let json: serde_json::Value = serde_json::from_str(text).map_err(invalid_query)?;
+    match Bson::try_from(json).map_err(invalid_query)? {
+        Bson::Document(filter) => Ok(filter),
+        _ => Err(invalid_query("el filtro debe ser un objeto JSON")),
+    }
+}
+
+/// Las columnas son los campos de primer nivel, en orden de aparición.
+fn tabulate(documents: Vec<Document>, next_cursor: Option<String>) -> QueryPage {
+    let mut columns: Vec<String> = Vec::new();
+    for key in documents.iter().flat_map(Document::keys) {
+        if columns.len() < MAX_COLUMNS && !columns.contains(key) {
+            columns.push(key.clone());
+        }
+    }
+    let rows = documents
+        .into_iter()
+        .map(|mut document| {
+            columns
+                .iter()
+                .map(|column| document.remove(column).map(bson_cell))
+                .collect()
+        })
+        .collect();
+    QueryPage {
+        columns,
+        rows,
+        next_cursor,
+        affected_rows: None,
+    }
+}
+
+fn bson_cell(value: Bson) -> String {
+    let text = match value {
+        Bson::String(text) => text,
+        Bson::ObjectId(id) => id.to_hex(),
+        Bson::DateTime(date) => date
+            .try_to_rfc3339_string()
+            .unwrap_or_else(|_| date.to_string()),
+        other => other.into_relaxed_extjson().to_string(),
+    };
+    text_cell(text)
 }
 
 impl From<Error> for ConnectionError {
@@ -127,5 +229,37 @@ impl From<Error> for ConnectionError {
             | ErrorKind::ConnectionPoolCleared { .. } => Self::Unreachable { detail },
             _ => Self::Server { detail },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_accepts_extended_json_and_rejects_non_objects() {
+        let id = "64b7f0c2a1b2c3d4e5f60718";
+        let filter = parse_filter(&format!(r#"{{"_id": {{"$oid": "{id}"}}}}"#)).unwrap();
+        assert_eq!(filter.get_object_id("_id").unwrap().to_hex(), id);
+        assert!(parse_filter("  ").unwrap().is_empty());
+        assert!(parse_filter("[1]").is_err());
+        assert!(parse_filter("{nombre: 1}").is_err());
+    }
+
+    #[test]
+    fn columns_are_the_union_of_fields_and_missing_ones_stay_empty() {
+        let documents = vec![
+            doc! { "a": 1, "b": "x" },
+            doc! { "b": Bson::Null, "c": [1, 2] },
+        ];
+
+        let page = tabulate(documents, None);
+
+        assert_eq!(page.columns, ["a", "b", "c"]);
+        assert_eq!(page.rows[0], [Some("1".into()), Some("x".into()), None]);
+        assert_eq!(
+            page.rows[1],
+            [None, Some("null".into()), Some("[1,2]".into())]
+        );
     }
 }

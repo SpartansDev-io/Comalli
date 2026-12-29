@@ -17,6 +17,18 @@ struct StorageTests {
         #expect(!contents.localizedCaseInsensitiveContains("password"))
     }
 
+    @Test func readsFilesFromTheFirstVersion() throws {
+        let json = #"""
+        [{"id":"5E0B3C1E-7C0B-4B52-9A55-0B8C1F7D2A11","name":"Pedidos","project":"Tienda",
+          "engine":"mysql","host":"localhost","port":3306,"username":"ana","database":"",
+          "usesTLS":false}]
+        """#
+        let profiles = try JSONDecoder().decode([ConnectionProfile].self, from: Data(json.utf8))
+
+        #expect(profiles.first?.name == "Pedidos")
+        #expect(profiles.first?.isReadOnly == false)
+    }
+
     @Test func missingFileMeansNoConnections() async throws {
         let fileURL = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
         #expect(try await JSONProfileStore(fileURL: fileURL).load().isEmpty)

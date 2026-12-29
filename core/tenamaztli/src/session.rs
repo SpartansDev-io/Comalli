@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
 
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
-use crate::driver::{CONNECT_TIMEOUT, DatabaseDriver, IDLE_TIMEOUT};
+use crate::driver::{CONNECT_TIMEOUT, DatabaseDriver, IDLE_TIMEOUT, QUERY_TIMEOUT};
 use crate::error::{ConnectionError, Result};
+use crate::query::{QueryPage, QueryRequest};
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ServerInfo {
@@ -55,11 +57,25 @@ impl SessionRegistry {
 
     pub async fn ping(&self, id: &str) -> Result<f64> {
         let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
-        let latency = with_deadline(measure_latency(driver.as_ref())).await;
+        let latency = with_deadline(CONNECT_TIMEOUT, measure_latency(driver.as_ref())).await;
         if latency.is_err() {
             self.close(id).await;
         }
         latency
+    }
+
+    pub async fn list_targets(&self, id: &str) -> Result<Vec<String>> {
+        let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
+        with_deadline(QUERY_TIMEOUT, driver.list_targets()).await
+    }
+
+    pub async fn query(&self, id: &str, request: QueryRequest) -> Result<QueryPage> {
+        let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
+        let outcome = with_deadline(QUERY_TIMEOUT, driver.query(request)).await;
+        if matches!(outcome, Err(ConnectionError::Unreachable { .. })) {
+            self.close(id).await;
+        }
+        outcome
     }
 
     pub async fn close(&self, id: &str) {
@@ -98,7 +114,7 @@ impl SessionRegistry {
 /// Abre el driver, mide su latencia y lee la versión. Si algo falla, no deja
 /// sockets abiertos.
 pub async fn handshake(driver: &dyn DatabaseDriver) -> Result<ServerInfo> {
-    let outcome = with_deadline(async {
+    let outcome = with_deadline(CONNECT_TIMEOUT, async {
         driver.connect().await?;
         let latency_ms = measure_latency(driver).await?;
         let version = driver.server_version().await?;
@@ -125,10 +141,15 @@ async fn measure_latency(driver: &dyn DatabaseDriver) -> Result<f64> {
     Ok(start.elapsed().as_secs_f64() * 1000.0)
 }
 
-async fn with_deadline<T>(operation: impl Future<Output = Result<T>>) -> Result<T> {
-    timeout(CONNECT_TIMEOUT, operation)
+async fn with_deadline<T>(
+    limit: Duration,
+    operation: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    timeout(limit, operation)
         .await
-        .unwrap_or(Err(ConnectionError::Timeout))
+        .unwrap_or(Err(ConnectionError::Timeout {
+            seconds: limit.as_secs(),
+        }))
 }
 
 async fn close(session: Option<Session>) {
@@ -157,7 +178,6 @@ async fn watch_idle(registry: Weak<SessionRegistry>, id: String) {
 mod tests {
     use std::future::pending;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     use async_trait::async_trait;
     use tokio::time::sleep;
@@ -185,6 +205,16 @@ mod tests {
 
         async fn server_version(&self) -> Result<String> {
             Ok("1.0".into())
+        }
+
+        async fn list_targets(&self) -> Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+
+        async fn query(&self, _request: QueryRequest) -> Result<QueryPage> {
+            Err(ConnectionError::Unreachable {
+                detail: "socket roto".into(),
+            })
         }
 
         async fn disconnect(&self) {
@@ -216,7 +246,7 @@ mod tests {
 
         let outcome = registry.open("a".into(), driver.clone()).await;
 
-        assert_eq!(outcome, Err(ConnectionError::Timeout));
+        assert_eq!(outcome, Err(ConnectionError::Timeout { seconds: 5 }));
         assert_eq!(start.elapsed().as_secs(), 5);
         assert_eq!(driver.disconnects(), 1);
     }
@@ -262,6 +292,19 @@ mod tests {
 
         assert_eq!((first.disconnects(), second.disconnects()), (1, 0));
         assert!(closed.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn losing_the_server_during_a_query_closes_the_session() {
+        let (registry, _) = registry_with_log();
+        let driver = Arc::new(FakeDriver::default());
+        registry.open("a".into(), driver.clone()).await.unwrap();
+
+        let request = QueryRequest::default();
+        registry.query("a", request).await.unwrap_err();
+
+        assert_eq!(driver.disconnects(), 1);
+        assert_eq!(registry.ping("a").await, Err(ConnectionError::NotConnected));
     }
 
     #[tokio::test(start_paused = true)]

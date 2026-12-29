@@ -28,6 +28,9 @@ struct ConnectionForm: View {
         }
         .frame(width: 460)
         .task { await loadPassword() }
+        .onChange(of: profile.isProduction) { _, isProduction in
+            profile.isReadOnly = isProduction
+        }
         .onChange(of: profile.engine) { previous, current in
             if profile.port == previous.defaultPort {
                 profile.port = current.defaultPort
@@ -42,6 +45,8 @@ struct ConnectionForm: View {
             Picker("Motor", selection: $profile.engine) {
                 ForEach(DatabaseEngine.allCases) { Text($0.displayName).tag($0) }
             }
+            Toggle("Producción", isOn: $profile.isProduction)
+            Toggle("Solo lectura", isOn: $profile.isReadOnly)
         }
     }
 

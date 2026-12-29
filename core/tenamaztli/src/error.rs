@@ -1,7 +1,9 @@
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum ConnectionError {
-    #[error("el servidor no respondió a tiempo")]
-    Timeout,
+    #[error("el servidor no respondió en {seconds} s")]
+    Timeout { seconds: u64 },
+    #[error("la conexión es de solo lectura")]
+    ReadOnly,
     #[error("no hay una conexión activa")]
     NotConnected,
     #[error("credenciales rechazadas: {detail}")]
@@ -10,6 +12,8 @@ pub enum ConnectionError {
     Unreachable { detail: String },
     #[error("configuración inválida: {detail}")]
     InvalidConfig { detail: String },
+    #[error("consulta inválida: {detail}")]
+    InvalidQuery { detail: String },
     #[error("error del servidor: {detail}")]
     Server { detail: String },
 }
