@@ -1,7 +1,7 @@
 # `version` y `sha256` los actualiza `make release` al publicar.
 cask "comalli" do
-  version "0.0.4"
-  sha256 "cfa90e0d829d1d9a34fc51331f5c70e36cce535e0b2d74426dd086d01df31f7e"
+  version "0.1.0"
+  sha256 "ca24438b7746ae929783433c4f0a68b02f9c5204924a8054c8422370fc37cdbf"
 
   url "https://github.com/SpartansDev-io/Comalli/releases/download/v#{version}/Comalli.zip"
   name "Comalli"
