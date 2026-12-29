@@ -20,6 +20,7 @@ use crate::query::{
 };
 use crate::route::Route;
 use crate::schema::TableInfo;
+use crate::structure::{AlterRequest, DatabaseObject, TablePath, TableStructure};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Los sockets se abren solo si hay operaciones simultáneas que los necesiten.
@@ -59,6 +60,19 @@ pub trait DatabaseDriver: Send + Sync {
     async fn delete(&self, _request: DeleteRequest) -> Result<()> {
         Err(unsupported())
     }
+    async fn structure(&self, _table: TablePath) -> Result<TableStructure> {
+        Err(unsupported())
+    }
+    /// Vistas, procedimientos, funciones, triggers y eventos.
+    async fn objects(&self, _target: Option<String>) -> Result<Vec<DatabaseObject>> {
+        Ok(Vec::new())
+    }
+    async fn definition(&self, _target: Option<String>, _object: DatabaseObject) -> Result<String> {
+        Err(unsupported())
+    }
+    async fn alter(&self, _request: AlterRequest) -> Result<()> {
+        Err(unsupported())
+    }
     /// Escribe el resultado completo, hasta `EXPORT_LIMIT` filas.
     async fn export(
         &self,
@@ -77,6 +91,8 @@ pub trait DatabaseDriver: Send + Sync {
     }
     async fn disconnect(&self);
 }
+
+pub use mongo::collection_index_command;
 
 pub fn create_driver(config: ConnectionConfig, route: Route) -> Arc<dyn DatabaseDriver> {
     match config.engine {

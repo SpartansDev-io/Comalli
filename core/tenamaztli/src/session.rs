@@ -14,6 +14,7 @@ use crate::query::{
     RowChange, RowDocument, RowRequest,
 };
 use crate::schema::TableInfo;
+use crate::structure::{AlterRequest, DatabaseObject, TablePath, TableStructure};
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ServerInfo {
@@ -147,6 +148,35 @@ impl SessionRegistry {
         let request_id = request.id.clone();
         self.run(id, request_id, QUERY_TIMEOUT, |driver| async move {
             driver.delete(request).await
+        })
+        .await
+    }
+
+    pub async fn structure(&self, id: &str, table: TablePath) -> Result<TableStructure> {
+        let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
+        with_deadline(QUERY_TIMEOUT, driver.structure(table)).await
+    }
+
+    pub async fn objects(&self, id: &str, target: Option<String>) -> Result<Vec<DatabaseObject>> {
+        let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
+        with_deadline(QUERY_TIMEOUT, driver.objects(target)).await
+    }
+
+    pub async fn definition(
+        &self,
+        id: &str,
+        target: Option<String>,
+        object: DatabaseObject,
+    ) -> Result<String> {
+        let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
+        with_deadline(QUERY_TIMEOUT, driver.definition(target, object)).await
+    }
+
+    /// Reconstruir una tabla grande tarda más que una consulta.
+    pub async fn alter(&self, id: &str, request: AlterRequest) -> Result<()> {
+        let request_id = request.id.clone();
+        self.run(id, request_id, EXPORT_TIMEOUT, |driver| async move {
+            driver.alter(request).await
         })
         .await
     }

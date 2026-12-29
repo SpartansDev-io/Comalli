@@ -11,6 +11,7 @@ use crate::query::{
 use crate::route::Route;
 use crate::schema::TableInfo;
 use crate::session::{ServerInfo, SessionRegistry, disconnect, handshake};
+use crate::structure::{AlterRequest, DatabaseObject, TablePath, TableStructure};
 
 /// Avisa a la app de los cierres que ella no pidió.
 #[uniffi::export(with_foreign)]
@@ -86,6 +87,31 @@ impl ConnectionManager {
     /// Borra documentos de `MongoDB` o keys de Redis.
     pub async fn delete(&self, id: String, request: DeleteRequest) -> Result<()> {
         self.registry.delete(&id, request).await
+    }
+
+    /// Columnas, índices y llaves foráneas de una tabla o colección.
+    pub async fn structure(&self, id: String, table: TablePath) -> Result<TableStructure> {
+        self.registry.structure(&id, table).await
+    }
+
+    /// Vistas, procedimientos, funciones, triggers y eventos de una base.
+    pub async fn objects(&self, id: String, target: Option<String>) -> Result<Vec<DatabaseObject>> {
+        self.registry.objects(&id, target).await
+    }
+
+    /// El código que crea un objeto.
+    pub async fn definition(
+        &self,
+        id: String,
+        target: Option<String>,
+        object: DatabaseObject,
+    ) -> Result<String> {
+        self.registry.definition(&id, target, object).await
+    }
+
+    /// Aplica cambios de estructura.
+    pub async fn alter(&self, id: String, request: AlterRequest) -> Result<()> {
+        self.registry.alter(&id, request).await
     }
 
     /// Exporta todo el resultado a un CSV, no solo la página visible. En

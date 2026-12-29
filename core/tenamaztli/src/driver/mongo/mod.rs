@@ -1,5 +1,6 @@
 mod edit;
 mod refine;
+mod structure;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -14,6 +15,7 @@ use mongodb::{Client, Collection, Cursor};
 
 use self::edit::{cell_update, document_text, parse_id, replacement, row_id};
 use self::refine::{refine_filter, sort_document};
+pub use self::structure::collection_index_command;
 use super::cell::text_cell;
 use super::slot::Slot;
 use super::{
@@ -29,6 +31,7 @@ use crate::query::{
 };
 use crate::route::Route;
 use crate::schema::{ColumnInfo, IndexInfo, TableInfo};
+use crate::structure::{AlterRequest, TablePath, TableStructure};
 
 const APP_NAME: &str = "Comalli";
 const DEFAULT_AUTH_DATABASE: &str = "admin";
@@ -285,6 +288,16 @@ impl DatabaseDriver for MongoDriver {
         let (filter, document) = replacement(current, &change.original, &change.edited)?;
         let outcome = collection.replace_one(filter, document).await?;
         require_match(outcome.matched_count)
+    }
+
+    /// El nombre de la colección trae el de su base.
+    async fn structure(&self, table: TablePath) -> Result<TableStructure> {
+        self.read_structure(&format!("{}.{}", table.database, table.name))
+            .await
+    }
+
+    async fn alter(&self, request: AlterRequest) -> Result<()> {
+        self.run_alter(&request).await
     }
 
     async fn insert(&self, request: InsertRequest) -> Result<()> {

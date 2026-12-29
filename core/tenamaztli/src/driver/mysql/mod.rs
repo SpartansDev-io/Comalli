@@ -1,3 +1,5 @@
+mod structure;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -29,6 +31,7 @@ use crate::schema::{ColumnInfo, ColumnReference, IndexInfo, TableInfo, TableName
 use crate::sql::{
     EditableColumn, EditableTable, SqlDialect, Statement, StatementKind, identifier, refine_sql,
 };
+use crate::structure::{AlterRequest, DatabaseObject, TablePath, TableStructure};
 
 /// `ER_DBACCESS_DENIED`, `ER_ACCESS_DENIED` y `ER_ACCESS_DENIED_NO_PASSWORD`.
 const ACCESS_DENIED_CODES: [u16; 3] = [1044, 1045, 1698];
@@ -340,6 +343,22 @@ impl DatabaseDriver for MySqlDriver {
             page.editable = None;
         }
         Ok(page)
+    }
+
+    async fn structure(&self, table: TablePath) -> Result<TableStructure> {
+        self.read_structure(&table).await
+    }
+
+    async fn objects(&self, target: Option<String>) -> Result<Vec<DatabaseObject>> {
+        self.read_objects(target.as_deref()).await
+    }
+
+    async fn definition(&self, target: Option<String>, object: DatabaseObject) -> Result<String> {
+        self.read_definition(target.as_deref(), &object).await
+    }
+
+    async fn alter(&self, request: AlterRequest) -> Result<()> {
+        self.run_alter(&request).await
     }
 
     async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {

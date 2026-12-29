@@ -11,6 +11,7 @@ mod route;
 mod schema;
 mod session;
 mod sql;
+mod structure;
 
 pub use config::{ConnectionConfig, Engine, SshTunnel};
 pub use copy::{CopyFormat, copy_rows};
@@ -25,7 +26,14 @@ pub use schema::{ColumnInfo, ColumnReference, IndexInfo, TableInfo};
 pub use session::ServerInfo;
 pub use sql::{
     CellValue, EditableColumn, EditableTable, RowEdit, SqlDialect, StatementRisk, SyntaxKind,
-    TextSpan, delete_row_sql, duplicate_row_json, insert_row_sql, lookup_sql, update_row_sql,
+    TextSpan, delete_row_sql, drop_object_sql, duplicate_row_json, insert_row_sql, lookup_sql,
+    replace_object_sql, table_change_sql, update_row_sql,
+};
+
+pub use driver::collection_index_command;
+pub use structure::{
+    AlterRequest, ColumnDefinition, DatabaseObject, ForeignKey, IndexDefinition, ObjectKind,
+    TableChange, TablePath, TableStructure,
 };
 
 uniffi::setup_scaffolding!();

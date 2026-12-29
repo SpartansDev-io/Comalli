@@ -1,5 +1,6 @@
 mod pool;
 mod reader;
+mod structure;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,6 +22,7 @@ use crate::query::{
 use crate::route::Route;
 use crate::schema::{ColumnInfo, ColumnReference, IndexInfo, TableInfo, TableName};
 use crate::sql::{SqlDialect, Statement, StatementKind, refine_sql};
+use crate::structure::{AlterRequest, DatabaseObject, TablePath, TableStructure};
 
 const DIALECT: SqlDialect = SqlDialect::Postgres;
 /// La que existe en casi cualquier servidor.
@@ -281,6 +283,22 @@ impl DatabaseDriver for PostgresDriver {
             page.editable = None;
         }
         Ok(page)
+    }
+
+    async fn structure(&self, table: TablePath) -> Result<TableStructure> {
+        self.read_structure(&table).await
+    }
+
+    async fn objects(&self, target: Option<String>) -> Result<Vec<DatabaseObject>> {
+        self.read_objects(target.as_deref()).await
+    }
+
+    async fn definition(&self, target: Option<String>, object: DatabaseObject) -> Result<String> {
+        self.read_definition(target.as_deref(), &object).await
+    }
+
+    async fn alter(&self, request: AlterRequest) -> Result<()> {
+        self.run_alter(&request).await
     }
 
     async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {
