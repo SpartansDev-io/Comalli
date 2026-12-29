@@ -7,7 +7,7 @@ set -eu
 
 url="https://github.com/SpartansDev-io/Comalli/releases/latest/download/Comalli.zip"
 # Huella del certificado con el que se firma cada versión.
-fingerprint="0000000000000000000000000000000000000000"
+fingerprint="80B928470DB0FA6F21CDCFF3A59AD7E69327170E"
 requirement="identifier \"io.spartansdev.comalli\" and certificate leaf = H\"$fingerprint\""
 folder="${COMALLI_FOLDER:-/Applications}"
 app="$folder/Comalli.app"

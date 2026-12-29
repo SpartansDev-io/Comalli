@@ -118,7 +118,8 @@ Las reglas del proyecto y la estructura del repositorio están en
 
 ## Publicar una versión
 
-Actualiza `MARKETING_VERSION` en `app/project.yml` y `version` en `core/Cargo.toml`, haz commit y crea el tag:
+Actualiza `MARKETING_VERSION` en `app/project.yml` y `version` en `core/Cargo.toml`,
+haz commit y crea el tag:
 
 ```sh
 git tag v0.0.3 && git push origin v0.0.3
