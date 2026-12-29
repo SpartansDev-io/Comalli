@@ -191,11 +191,6 @@ struct ResultGridTests {
         #expect(cell(row: 0, column: 0)?.drawsBackground == true)
         #expect(coordinator.tabSeparated([0]) == "2")
     }
-}
-
-private final class ClickedTableView: NSTableView {
-    override var clickedRow: Int { 0 }
-    override var clickedColumn: Int { 0 }
 
     @Test func marksDeletedRowsAndTheSortedColumn() {
         let page = QueryPage(
@@ -228,6 +223,11 @@ private final class ClickedTableView: NSTableView {
         editor.formatText(nil)
         #expect(editor.string == "{\n  \"a\": 1\n}")
     }
+}
+
+private final class ClickedTableView: NSTableView {
+    override var clickedRow: Int { 0 }
+    override var clickedColumn: Int { 0 }
 }
 
 private extension ResultGrid.RowActions {

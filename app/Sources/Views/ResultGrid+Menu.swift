@@ -134,7 +134,7 @@ private final class ActionItem: NSMenuItem {
         fatalError("No se carga desde un archivo")
     }
 
-    @objc private func run() {
+    @MainActor @objc private func run() {
         perform()
     }
 }
