@@ -19,6 +19,11 @@ extension Workspace {
             .first { $0.name == table.name && $0.schema == table.schema }?.columns ?? []
     }
 
+    /// El resultado de un `aggregate` de MongoDB no son documentos de la colección.
+    func requireOrigin(of page: QueryPage) throws {
+        guard profile.engine != .mongodb || page.source != nil else { throw CellEditError.notADocument }
+    }
+
     func editMode(row: Int, column: Int, of page: QueryPage) async throws -> CellEditMode {
         guard !profile.isReadOnly else { throw CellEditError.readOnly }
         let name = page.columns[column]
@@ -28,6 +33,7 @@ extension Workspace {
             _ = try await editableRow(row, of: page)
             guard page.editable?.columns[column].isBinary != true else { throw CellEditError.binary }
         case .mongodb:
+            try requireOrigin(of: page)
             guard name != "_id" else { throw CellEditError.fixed(name) }
             // En un filtro de MongoDB, estos nombres significan otra cosa.
             guard !name.contains("."), !name.hasPrefix("$") else { return .document }

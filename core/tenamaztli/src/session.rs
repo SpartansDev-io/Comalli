@@ -10,8 +10,8 @@ use tokio::time::{Instant, sleep_until, timeout};
 use crate::driver::{CONNECT_TIMEOUT, DatabaseDriver, EXPORT_TIMEOUT, IDLE_TIMEOUT, QUERY_TIMEOUT};
 use crate::error::{ConnectionError, Result};
 use crate::query::{
-    DeleteRequest, DocumentChange, ExportSummary, InsertRequest, QueryPage, QueryRequest,
-    RowChange, RowDocument, RowRequest,
+    DeleteRequest, DocumentChange, ExportSummary, InsertRequest, PurgeRequest, QueryPage,
+    QueryRequest, RowChange, RowDocument, RowRequest,
 };
 use crate::schema::TableInfo;
 use crate::structure::{AlterRequest, DatabaseObject, TablePath, TableStructure};
@@ -148,6 +148,20 @@ impl SessionRegistry {
         let request_id = request.id.clone();
         self.run(id, request_id, QUERY_TIMEOUT, |driver| async move {
             driver.delete(request).await
+        })
+        .await
+    }
+
+    pub async fn count_keys(&self, id: &str) -> Result<u64> {
+        let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
+        with_deadline(QUERY_TIMEOUT, driver.count_keys()).await
+    }
+
+    /// Recorrer una base enorme tarda más que una consulta.
+    pub async fn purge(&self, id: &str, request: PurgeRequest) -> Result<u64> {
+        let request_id = request.id.clone();
+        self.run(id, request_id, EXPORT_TIMEOUT, |driver| async move {
+            driver.purge(request).await
         })
         .await
     }

@@ -37,6 +37,11 @@ struct ConnectionScreen: View {
             }
             .pickerStyle(.segmented)
             ConnectionToggle(profile: profile)
+            Button(profile.engine.reloadLabel, systemImage: "arrow.triangle.2.circlepath") {
+                Task { await library.workspace(for: profile).reloadSchema() }
+            }
+            .disabled(isConnecting || library.workspace(for: profile).isReloading)
+            .help("\(profile.engine.reloadLabel) (⇧⌘R)")
             Button("Editar", systemImage: "pencil", action: edit)
                 .disabled(isConnecting)
             Button("Borrar", systemImage: "trash", action: delete)

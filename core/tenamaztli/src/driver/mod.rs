@@ -15,8 +15,8 @@ use async_trait::async_trait;
 use crate::config::{ConnectionConfig, Engine};
 use crate::error::{ConnectionError, Result};
 use crate::query::{
-    DeleteRequest, DocumentChange, DocumentFormat, ExportSummary, InsertRequest, QueryPage,
-    QueryRequest, RowChange, RowDocument, RowRequest,
+    DeleteRequest, DocumentChange, DocumentFormat, ExportSummary, InsertRequest, PurgeRequest,
+    QueryPage, QueryRequest, RowChange, RowDocument, RowRequest,
 };
 use crate::route::Route;
 use crate::schema::TableInfo;
@@ -60,6 +60,14 @@ pub trait DatabaseDriver: Send + Sync {
     async fn delete(&self, _request: DeleteRequest) -> Result<()> {
         Err(unsupported())
     }
+    /// Keys que hay en la base de Redis de la conexión.
+    async fn count_keys(&self) -> Result<u64> {
+        Err(unsupported())
+    }
+    /// Devuelve cuántas keys borró.
+    async fn purge(&self, _request: PurgeRequest) -> Result<u64> {
+        Err(unsupported())
+    }
     async fn structure(&self, _table: TablePath) -> Result<TableStructure> {
         Err(unsupported())
     }
@@ -92,7 +100,10 @@ pub trait DatabaseDriver: Send + Sync {
     async fn disconnect(&self);
 }
 
-pub use mongo::{collection_index_command, mongo_uri_config};
+pub use mongo::{
+    collection_index_command, highlight_mongo, mongo_mentions_credentials, mongo_risk,
+    mongo_uri_config, split_mongo,
+};
 
 pub fn create_driver(config: ConnectionConfig, route: Route) -> Arc<dyn DatabaseDriver> {
     match config.engine {

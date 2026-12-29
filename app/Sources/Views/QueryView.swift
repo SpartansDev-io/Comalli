@@ -75,7 +75,7 @@ struct QueryView: View {
     private var engine: DatabaseEngine { workspace.profile.engine }
 
     private var syntax: CodeSyntax? {
-        engine == .mongodb ? .json : engine.dialect.map(CodeSyntax.sql)
+        engine == .mongodb ? .mongo : engine.dialect.map(CodeSyntax.sql)
     }
 
     private var controls: some View {
@@ -232,7 +232,7 @@ struct QueryView: View {
             ContentUnavailableView {
                 Label("No se pudo ejecutar", systemImage: "exclamationmark.triangle")
             } description: {
-                Text(errorMessage).textSelection(.enabled)
+                Text(([errorMessage] + tab.summaries).joined(separator: "\n")).textSelection(.enabled)
             }
         } else if let affectedRows = tab.page?.affectedRows, tab.page?.columns.isEmpty == true {
             ContentUnavailableView(
@@ -241,7 +241,7 @@ struct QueryView: View {
                 description: Text(
                     workspace.isInTransaction
                         ? "Filas afectadas: \(affectedRows). Aún no se guardan: confirma o deshaz arriba."
-                        : "Filas afectadas: \(affectedRows)"
+                        : tab.summaries.joined(separator: "\n").nilIfEmpty ?? "Filas afectadas: \(affectedRows)"
                 )
             )
         } else if let page = tab.page {

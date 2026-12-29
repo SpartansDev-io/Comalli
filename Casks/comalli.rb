@@ -1,4 +1,4 @@
-# `version` y `sha256` los actualiza release.yml al publicar.
+# `version` y `sha256` los actualiza `make release` al publicar.
 cask "comalli" do
   version "0.0.4"
   sha256 "cfa90e0d829d1d9a34fc51331f5c70e36cce535e0b2d74426dd086d01df31f7e"

@@ -20,8 +20,8 @@ app/                  App SwiftUI (macOS 14+, Apple Silicon)
   Assets.xcassets/    Ícono exportado a PNG
   Tests/              Pruebas unitarias de la app
 scripts/              Empaquetado, firma e instalador por curl
-Casks/                Cask de Homebrew; release.yml le pone versión y checksum
-.github/workflows/    CI en Linux con cada push; release en macOS con tags v*
+Casks/                Cask de Homebrew; `make release` le pone versión y checksum
+.github/workflows/    CI en Linux con cada push; release manual de respaldo en macOS
 ```
 
 Los artefactos generados (`core/target`, `app/Generated`, `app/Frameworks`,
@@ -37,6 +37,7 @@ Los artefactos generados (`core/target`, `app/Generated`, `app/Frameworks`,
 | `make test-integration` | Levanta docker-compose y prueba los cuatro motores         |
 | `make test-app`         | Pruebas unitarias de la app (requiere Xcode)              |
 | `make app`              | Genera `build/Comalli.app` (requiere Xcode)               |
+| `make release`          | Compila, firma y publica la versión desde `main` (macOS)  |
 
 Antes de cada commit, `make lint` y `make test` deben pasar.
 

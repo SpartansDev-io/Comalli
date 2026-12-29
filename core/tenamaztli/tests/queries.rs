@@ -584,7 +584,8 @@ async fn mongo_filters_and_paginates_a_collection() {
         .page(r#"{"pagado": true}"#, first.next_cursor.clone())
         .await
         .unwrap();
-    let invalid = session.run("{pagado: true}").await;
+    let unquoted = session.run("{pagado: true}").await.unwrap();
+    let invalid = session.run("{pagado: si}").await;
     let request = session.request(r#"{"pagado": true}"#, None);
     let json = full_row(&first, 1, request.clone());
     let json = session.manager.full_row(ID.into(), json).await.unwrap();
@@ -605,6 +606,7 @@ async fn mongo_filters_and_paginates_a_collection() {
     assert_eq!(first.rows[1][1..], [text("2"), text("true")]);
     assert_eq!((first.rows.len(), second.rows.len()), (200, 25));
     assert_eq!(second.next_cursor, None);
+    assert_eq!(unquoted, first);
     assert!(json.text.contains("\"folio\": 2"), "{json:?}");
     assert_eq!(summary.rows, 225);
     assert_eq!(csv.lines().nth(2), Some("2,"));

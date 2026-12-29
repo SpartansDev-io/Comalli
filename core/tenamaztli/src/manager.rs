@@ -5,8 +5,8 @@ use crate::config::ConnectionConfig;
 use crate::driver::create_driver;
 use crate::error::Result;
 use crate::query::{
-    DeleteRequest, DocumentChange, ExportSummary, InsertRequest, QueryPage, QueryRequest,
-    RowChange, RowDocument, RowRequest,
+    DeleteRequest, DocumentChange, ExportSummary, InsertRequest, PurgeRequest, QueryPage,
+    QueryRequest, RowChange, RowDocument, RowRequest,
 };
 use crate::route::Route;
 use crate::schema::TableInfo;
@@ -87,6 +87,17 @@ impl ConnectionManager {
     /// Borra documentos de `MongoDB` o keys de Redis.
     pub async fn delete(&self, id: String, request: DeleteRequest) -> Result<()> {
         self.registry.delete(&id, request).await
+    }
+
+    /// Keys en la base de Redis de la conexión.
+    pub async fn count_keys(&self, id: String) -> Result<u64> {
+        self.registry.count_keys(&id).await
+    }
+
+    /// Borra todas las keys de la base de Redis, o las que sigan un patrón.
+    /// Devuelve cuántas borró; si falla o se cancela, pudo borrar una parte.
+    pub async fn purge(&self, id: String, request: PurgeRequest) -> Result<u64> {
+        self.registry.purge(&id, request).await
     }
 
     /// Columnas, índices y llaves foráneas de una tabla o colección.

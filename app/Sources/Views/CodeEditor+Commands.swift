@@ -5,12 +5,13 @@ extension FocusReportingTextView {
     @objc func toggleLineComment(_ sender: Any?) {
         guard isEditable else { return }
         let text = string as NSString
+        let marker = syntax?() == .mongo ? "//" : "--"
         var range = text.lineRange(for: selectedRange())
         // Sin el salto final, que no es parte de la última línea.
         if range.length > 0, text.substring(with: range).hasSuffix("\n") {
             range.length -= 1
         }
-        replace(range, with: LineComment.toggled(text.substring(with: range)))
+        replace(range, with: LineComment.toggled(text.substring(with: range), marker: marker))
     }
 
     /// Da formato a la selección o a todo. Entre SQL, un JSON se reconoce por cómo

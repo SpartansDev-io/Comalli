@@ -447,6 +447,7 @@ async fn read_page<P: Protocol>(
         started_transaction: false,
         editable: editable_table(&metadata),
         row_ids: Vec::new(),
+        ..Default::default()
     })
 }
 

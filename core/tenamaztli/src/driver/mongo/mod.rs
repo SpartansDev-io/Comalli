@@ -1,7 +1,10 @@
 mod edit;
+mod read;
 mod refine;
+mod shell;
 mod structure;
 mod uri;
+mod write;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -12,17 +15,19 @@ use mongodb::error::{Error, ErrorKind};
 use mongodb::options::{
     ClientOptions, Credential, ServerAddress, ServerMonitoringMode, Tls, TlsOptions,
 };
-use mongodb::{Client, Collection, Cursor};
+use mongodb::{Client, Collection};
 
 use self::edit::{cell_update, document_text, parse_id, replacement, row_id};
-use self::refine::{refine_filter, sort_document};
+use self::read::parse_read;
+use self::shell::Action;
+pub use self::shell::{highlight_mongo, mongo_mentions_credentials, mongo_risk, split_mongo};
 pub use self::structure::collection_index_command;
 pub use self::uri::mongo_uri_config;
 use super::cell::text_cell;
 use super::slot::Slot;
 use super::{
     DatabaseDriver, EXPORT_LIMIT, EXPORT_TIMEOUT, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER,
-    PAGE_SIZE, QUERY_TIMEOUT, json_document, next_offset, parse_offset,
+    QUERY_TIMEOUT, json_document, parse_offset,
 };
 use crate::config::ConnectionConfig;
 use crate::csv::CsvFile;
@@ -108,31 +113,6 @@ impl MongoDriver {
             Tls::Enabled(tls)
         });
         options
-    }
-
-    async fn find(
-        &self,
-        request: &QueryRequest,
-        offset: usize,
-        limit: usize,
-        time: Duration,
-    ) -> Result<Cursor<Document>> {
-        let (database, collection) = split_target(request.target.as_deref())?;
-        let filter = refine_filter(parse_filter(&request.text)?, &request.refinement.filters);
-        let collection = self
-            .client
-            .get()?
-            .database(database)
-            .collection::<Document>(collection);
-        let find = collection
-            .find(filter)
-            .skip(offset as u64)
-            .limit(limit as i64)
-            .max_time(time);
-        Ok(match &request.refinement.sort {
-            Some(sort) => find.sort(sort_document(sort)).await?,
-            None => find.await?,
-        })
     }
 
     fn writable_collection(&self, target: Option<&str>) -> Result<Collection<Document>> {
@@ -251,21 +231,22 @@ impl DatabaseDriver for MongoDriver {
 
     async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
         let offset = parse_offset(request.cursor.as_deref())?;
-        let mut cursor = self
-            .find(&request, offset, PAGE_SIZE + 1, QUERY_TIMEOUT)
-            .await?;
-        let mut documents = Vec::new();
-        while cursor.advance().await? {
-            documents.push(cursor.deserialize_current()?);
+        let (target, action) = resolve(&request)?;
+        match action {
+            Action::Read(read) => self.page(target, read, &request.refinement, offset).await,
+            Action::Write(_) if offset > 0 || !request.refinement.is_empty() => Err(not_a_read()),
+            Action::Write(write) => self.write(&target, write).await,
         }
-        let next_cursor = next_offset(offset, documents.len());
-        documents.truncate(PAGE_SIZE);
-        Ok(tabulate(documents, next_cursor))
     }
 
     async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {
         let offset = parse_offset(request.query.cursor.as_deref())? + request.index as usize;
-        let mut cursor = self.find(&request.query, offset, 1, QUERY_TIMEOUT).await?;
+        let (target, read) = parse_read(&request.query)?;
+        let is_editable = read.returns_whole_documents();
+        let refined = read.refined(&request.query.refinement);
+        let mut cursor = self
+            .open(&target, refined, offset, 1, QUERY_TIMEOUT)
+            .await?;
         if !cursor.advance().await? {
             return Err(ConnectionError::RowChanged);
         }
@@ -277,7 +258,10 @@ impl DatabaseDriver for MongoDriver {
         if !cells.eq(request.cells) {
             return Err(ConnectionError::RowChanged);
         }
-        Ok(json_document(document_text(document)))
+        Ok(RowDocument {
+            is_editable,
+            ..json_document(document_text(document))
+        })
     }
 
     async fn save_cells(&self, change: RowChange) -> Result<()> {
@@ -329,8 +313,10 @@ impl DatabaseDriver for MongoDriver {
         columns: Vec<String>,
         path: PathBuf,
     ) -> Result<ExportSummary> {
+        let (target, read) = parse_read(&request)?;
+        let refined = read.refined(&request.refinement);
         let mut cursor = self
-            .find(&request, 0, EXPORT_LIMIT + 1, EXPORT_TIMEOUT)
+            .open(&target, refined, 0, EXPORT_LIMIT + 1, EXPORT_TIMEOUT)
             .await?;
         let mut csv = CsvFile::create(path, &columns).await?;
         let mut rows = 0;
@@ -377,6 +363,19 @@ fn split_target(target: Option<&str>) -> Result<(&str, &str)> {
     target
         .and_then(|target| target.split_once('.'))
         .ok_or_else(|| invalid_query("elige una colección"))
+}
+
+/// Qué hacer y en qué `base.colección`. Un comando elige la colección, pero la
+/// base siempre es la de la pestaña.
+fn resolve(request: &QueryRequest) -> Result<(String, Action)> {
+    let shell::Request { collection, action } = shell::parse_request(&request.text)?;
+    let (database, selected) = split_target(request.target.as_deref())?;
+    let collection = collection.as_deref().unwrap_or(selected);
+    Ok((format!("{database}.{collection}"), action))
+}
+
+fn not_a_read() -> ConnectionError {
+    invalid_query("solo se puede volver a leer una consulta")
 }
 
 /// Acepta JSON extendido, por ejemplo `{"_id": {"$oid": "…"}}`.

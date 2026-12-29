@@ -121,4 +121,54 @@ struct DatabaseTreeTests {
         await workspace.browse(orders.renamed("pedidos", schema: "public"), in: "tienda")
         #expect(workspace.selectedTab?.text == "SELECT * FROM pedidos")
     }
+
+    @Test func reloadingShowsNewDatabasesAndForgetsOldTables() async throws {
+        let manager = FakeManager(targets: ["tienda"])
+        let library = ConnectionLibrary.fake(profiles: MemoryStore([shop]), manager: manager)
+        await library.load()
+        let workspace = library.workspace(for: shop)
+        await workspace.loadTargets()
+        await workspace.loadSchema(of: "tienda")
+        await manager.server.replaceTargets(["tienda", "ventas"])
+
+        await workspace.reloadSchema()
+
+        #expect(workspace.targets == ["tienda", "ventas"])
+        #expect(workspace.schemas.isEmpty)
+        #expect(!workspace.isReloading)
+    }
+
+    @Test func aFailedReloadKeepsTheTreeAndSaysWhy() async throws {
+        let manager = FakeManager(targets: ["tienda"], targetsFailure: .Timeout(seconds: 30))
+        let library = ConnectionLibrary.fake(profiles: MemoryStore([shop]), manager: manager)
+        await library.load()
+        let workspace = library.workspace(for: shop)
+        await workspace.loadSchema(of: "tienda")
+
+        await workspace.reloadSchema()
+
+        #expect(workspace.schemas["tienda"] != nil)
+        #expect(library.errorMessage != nil)
+    }
+
+    @Test func creatingADatabaseShowsItInTheTree() async throws {
+        let manager = FakeManager(targets: ["tienda"])
+        let library = ConnectionLibrary.fake(profiles: MemoryStore([shop]), manager: manager)
+        await library.load()
+        let workspace = library.workspace(for: shop)
+        await workspace.loadTargets()
+        await manager.server.replaceTargets(["tienda", "ventas"])
+
+        await workspace.selectedTab?.execute("SELECT 1")
+        #expect(workspace.targets == ["tienda"])
+        await workspace.selectedTab?.execute("create database ventas")
+        #expect(workspace.targets == ["tienda", "ventas"])
+    }
+
+    @Test func emptyingACollectionQuotesItsName() {
+        #expect(
+            SQLTemplate.emptying(collection: #"a.b"c\d"#)
+                == #"db.getCollection("a.b\"c\\d").deleteMany({})"#
+        )
+    }
 }

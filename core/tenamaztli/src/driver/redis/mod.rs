@@ -1,6 +1,7 @@
 mod create;
 mod document;
 mod edit;
+mod purge;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -20,7 +21,8 @@ use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
 use crate::query::{
     CellFilter, DeleteRequest, DocumentChange, DocumentFormat, ExportSummary, FilterOperator,
-    InsertRequest, QueryPage, QueryRequest, Refinement, RowChange, RowDocument, RowRequest,
+    InsertRequest, PurgeRequest, QueryPage, QueryRequest, Refinement, RowChange, RowDocument,
+    RowRequest,
 };
 use crate::route::Route;
 use crate::schema::TableInfo;
@@ -182,6 +184,21 @@ impl DatabaseDriver for RedisDriver {
             .arg(keys)
             .exec_async(&mut self.connection.get()?)
             .await?)
+    }
+
+    async fn count_keys(&self) -> Result<u64> {
+        purge::count_keys(&mut self.connection.get()?).await
+    }
+
+    async fn purge(&self, request: PurgeRequest) -> Result<u64> {
+        if self.config.read_only {
+            return Err(ConnectionError::ReadOnly);
+        }
+        let mut connection = self.connection.get()?;
+        match request.pattern {
+            Some(pattern) => purge::delete_matching(&mut connection, &pattern).await,
+            None => purge::flush_database(&mut connection).await,
+        }
     }
 
     async fn full_row(&self, request: RowRequest) -> Result<RowDocument> {

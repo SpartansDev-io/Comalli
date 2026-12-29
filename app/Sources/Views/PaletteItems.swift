@@ -81,7 +81,19 @@ struct PaletteItems {
     private func commands(for workspace: Workspace) -> [PaletteItem] {
         let profile = workspace.profile
         let isConnected = library.status(of: profile.id).isConnected
-        return [
+        let purge = PaletteItem(
+            id: "vaciar",
+            title: "Vaciar base \(workspace.redisDatabase)…",
+            detail: profile.name,
+            symbol: "trash"
+        ) { workspace.sheet = .purge(.database) }
+        return (workspace.allowsPurge ? [purge] : []) + [
+            PaletteItem(
+                id: "recargar",
+                title: profile.engine.reloadLabel,
+                detail: "⇧⌘R",
+                symbol: "arrow.triangle.2.circlepath"
+            ) { Task { await workspace.reloadSchema() } },
             PaletteItem(id: "nueva-pestana", title: "Nueva pestaña", detail: "⌘T", symbol: "plus") {
                 workspace.openTab()
             },
