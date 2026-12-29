@@ -179,7 +179,7 @@ Las reglas del proyecto y la estructura del repositorio están en
 ## Publicar una versión
 
 Actualiza `MARKETING_VERSION` en `app/project.yml` y `version` en `core/Cargo.toml`,
-fusiona el cambio en `main` y, desde una copia limpia de `main` en la Mac que tiene el
+fusiona el cambio en `main`, espera a que pase el CI y, desde una copia limpia de `main` en la Mac que tiene el
 certificado, ejecuta:
 
 ```sh
