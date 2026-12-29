@@ -118,6 +118,15 @@ extension ConnectionLibrary {
         try await credentialStore.password(for: id) ?? ""
     }
 
+    /// Las que se pueden leer sin que macOS pida permiso.
+    func passwordsWithoutPrompt() async -> [UUID: String] {
+        var passwords: [UUID: String] = [:]
+        for id in profiles.map(\.id) {
+            passwords[id] = await credentialStore.passwordWithoutPrompt(for: id)
+        }
+        return passwords
+    }
+
     func save(_ profile: ConnectionProfile, password: String) async throws {
         var updated = profiles.filter { $0.id != profile.id }
         updated.append(profile)

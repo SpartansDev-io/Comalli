@@ -276,6 +276,10 @@ actor MemoryCredentialStore: CredentialStore {
         passwords[id]
     }
 
+    func passwordWithoutPrompt(for id: UUID) -> String? {
+        passwords[id]
+    }
+
     func setPassword(_ password: String?, for id: UUID) {
         passwords[id] = password
     }

@@ -2,6 +2,9 @@ SUPPRESSIONS := swiftlint:disable|\#!?\[(allow|expect)\(
 XCODEBUILD := xcodebuild -quiet -project app/Comalli.xcodeproj -scheme Comalli \
 	-destination 'platform=macOS,arch=arm64' -derivedDataPath build/DerivedData
 
+# Ad hoc en local; release.yml pasa la huella del certificado de publicación.
+SIGNING_IDENTITY ?= -
+
 .PHONY: lint lint-suppressions lint-rust lint-swift format
 .PHONY: test test-integration test-app xcframework project app
 
@@ -41,4 +44,5 @@ app: project
 	$(XCODEBUILD) -configuration Release build
 	rm -rf build/Comalli.app
 	ditto build/DerivedData/Build/Products/Release/Comalli.app build/Comalli.app
+	codesign --force --sign "$(SIGNING_IDENTITY)" build/Comalli.app
 	codesign --verify --strict build/Comalli.app

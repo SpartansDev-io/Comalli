@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(ConnectionLibrary.self) private var library
+    @Environment(Updater.self) private var updater
     @Environment(\.openWindow) private var openWindow
     @State private var selection: SidebarItem?
     @State private var editedProfile: ConnectionProfile?
@@ -77,6 +78,15 @@ struct ContentView: View {
             "Algo salió mal",
             isPresented: Bindable(library).errorMessage.isPresent(),
             presenting: library.errorMessage
+        ) { _ in
+            Button("Aceptar") {}
+        } message: { message in
+            Text(message)
+        }
+        .alert(
+            "Actualizaciones",
+            isPresented: Bindable(updater).message.isPresent(),
+            presenting: updater.message
         ) { _ in
             Button("Aceptar") {}
         } message: { message in

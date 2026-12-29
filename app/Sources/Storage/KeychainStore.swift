@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 
 struct KeychainError: LocalizedError {
@@ -20,7 +21,19 @@ actor KeychainStore: CredentialStore {
     }
 
     func password(for id: UUID) throws -> String? {
+        try read(baseQuery(for: id))
+    }
+
+    func passwordWithoutPrompt(for id: UUID) -> String? {
+        let context = LAContext()
+        context.interactionNotAllowed = true
         var query = baseQuery(for: id)
+        query[kSecUseAuthenticationContext] = context
+        return try? read(query)
+    }
+
+    private func read(_ baseQuery: [CFString: Any]) throws -> String? {
+        var query = baseQuery
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
         var result: CFTypeRef?
