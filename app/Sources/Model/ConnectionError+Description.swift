@@ -5,6 +5,10 @@ extension ConnectionError: LocalizedError {
         switch self {
         case .Timeout(let seconds):
             "El servidor no respondió en \(seconds) segundos."
+        case .Tunnel(let detail):
+            "No se pudo abrir el túnel SSH. \(detail)"
+        case .TransactionLost:
+            "La transacción ya se había deshecho, así que no se guardó nada."
         case .Cancelled:
             "Consulta cancelada."
         case .ReadOnly:

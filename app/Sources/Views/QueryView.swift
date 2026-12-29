@@ -3,7 +3,9 @@ import SwiftUI
 struct QueryView: View {
     let workspace: Workspace
     @Bindable var tab: QueryTab
+    @Environment(ConnectionLibrary.self) private var library
     @State private var showsHistory = false
+    @State private var editedCell: EditableCell?
 
     var body: some View {
         VSplitView {
@@ -26,6 +28,9 @@ struct QueryView: View {
             }
             .frame(minHeight: 140)
             .layoutPriority(1)
+        }
+        .sheet(item: $editedCell) { cell in
+            CellEditor(cell: cell) { try await tab.apply($0, to: cell) }
         }
         .confirmationDialog(
             "¿Ejecutar esta sentencia?",
@@ -80,6 +85,14 @@ struct QueryView: View {
             .completions(in: text, at: location, isManual: isManual)
     }
 
+    private func edit(_ page: QueryPage, row: Int, column: Int) async {
+        do {
+            editedCell = try await workspace.editableCell(in: page, row: row, column: column)
+        } catch {
+            library.errorMessage = error.localizedDescription
+        }
+    }
+
     private var errorMessage: String? {
         tab.errorMessage ?? (tab.page == nil ? workspace.errorMessage : nil)
     }
@@ -95,10 +108,16 @@ struct QueryView: View {
             ContentUnavailableView(
                 "Listo",
                 systemImage: "checkmark.circle",
-                description: Text("Filas afectadas: \(affectedRows)")
+                description: Text(
+                    workspace.isInTransaction
+                        ? "Filas afectadas: \(affectedRows). Aún no se guardan: confirma o deshaz arriba."
+                        : "Filas afectadas: \(affectedRows)"
+                )
             )
         } else if let page = tab.page {
-            ResultGrid(page: page, revision: tab.revision)
+            ResultGrid(page: page, revision: tab.revision, position: tab.position) { row, column in
+                Task { await edit(page, row: row, column: column) }
+            }
         } else {
             ContentUnavailableView(
                 "Sin resultados todavía",

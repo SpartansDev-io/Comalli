@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use tenamaztli::{
-    ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver, Engine, QueryPage,
-    QueryRequest,
+    CellEdit, CellValue, ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver,
+    Engine, QueryPage, QueryRequest, update_cell_sql,
 };
 
 const ID: &str = "consulta";
@@ -36,9 +36,8 @@ impl Session {
             port,
             username: username.map(str::to_owned),
             password: Some(PASSWORD.into()),
-            database: None,
-            use_tls: false,
             read_only,
+            ..Default::default()
         };
         manager.connect(ID.into(), config).await?;
         Ok(Self {
@@ -243,6 +242,163 @@ async fn mysql_describes_tables_with_their_columns() {
         columns,
         [("id", "int", true), ("nota", "varchar(20)", false)]
     );
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_transactions_hold_every_query_until_they_end() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+    session.run("DROP TABLE IF EXISTS saldos").await.unwrap();
+    session
+        .run("CREATE TABLE saldos (id INT PRIMARY KEY, monto INT)")
+        .await
+        .unwrap();
+    session
+        .run("INSERT INTO saldos VALUES (1, 10), (2, 20)")
+        .await
+        .unwrap();
+    let is_open = || session.manager.has_open_transaction(ID.into());
+    let end = |commit| session.manager.end_transaction(ID.into(), commit);
+    assert!(!is_open().await);
+
+    session.run("BEGIN").await.unwrap();
+    let deleted = session
+        .run("DELETE FROM saldos WHERE id = 1")
+        .await
+        .unwrap();
+    assert_eq!(deleted.affected_rows, Some(1));
+    assert!(session.run("SELECT nada FROM saldos").await.is_err());
+    assert!(is_open().await);
+    end(false).await.unwrap();
+    assert_eq!(
+        session
+            .run("SELECT id FROM saldos")
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
+    assert_eq!(end(true).await, Err(ConnectionError::TransactionLost));
+
+    session.run("START TRANSACTION").await.unwrap();
+    session
+        .run("DELETE FROM saldos WHERE id = 1")
+        .await
+        .unwrap();
+    end(true).await.unwrap();
+    assert_eq!(
+        session
+            .run("SELECT id FROM saldos")
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        1
+    );
+
+    // Un cambio de estructura confirma de forma implícita.
+    session.run("BEGIN").await.unwrap();
+    session
+        .run("ALTER TABLE saldos ADD nota INT")
+        .await
+        .unwrap();
+    assert!(!is_open().await);
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_cancelling_inside_a_transaction_undoes_it() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+    session.run("DROP TABLE IF EXISTS cancelada").await.unwrap();
+    session
+        .run("CREATE TABLE cancelada (id INT PRIMARY KEY)")
+        .await
+        .unwrap();
+    session.run("BEGIN").await.unwrap();
+    session
+        .run("INSERT INTO cancelada VALUES (1)")
+        .await
+        .unwrap();
+    let slow = "SELECT SLEEP(15)";
+
+    let (outcome, ()) = tokio::join!(session.run(slow), async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        session.manager.cancel_query(slow.into());
+    });
+
+    assert_eq!(outcome, Err(ConnectionError::Cancelled));
+    assert!(!session.manager.has_open_transaction(ID.into()).await);
+    assert!(
+        session
+            .run("SELECT * FROM cancelada")
+            .await
+            .unwrap()
+            .rows
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_edits_a_cell_identified_by_its_primary_key() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+    session.run("DROP TABLE IF EXISTS notas").await.unwrap();
+    session
+        .run("CREATE TABLE notas (id INT PRIMARY KEY, texto TEXT, foto BLOB, dia DATE)")
+        .await
+        .unwrap();
+    session
+        .run("INSERT INTO notas VALUES (1, 'a', X'00', '2026-01-02'), (2, 'b', NULL, NULL)")
+        .await
+        .unwrap();
+
+    let page = session
+        .run("SELECT id, texto AS t, foto, dia FROM notas n")
+        .await
+        .unwrap();
+    let table = page.editable.unwrap();
+    let columns: Vec<_> = table
+        .columns
+        .iter()
+        .map(|c| (c.name.as_str(), c.is_primary_key, c.is_binary))
+        .collect();
+    assert_eq!(
+        columns,
+        [
+            ("id", true, false),
+            ("texto", false, false),
+            ("foto", false, true),
+            ("dia", false, false)
+        ]
+    );
+
+    let cell = |column: &str, value: &str| CellValue {
+        column: column.into(),
+        value: text(value),
+    };
+    let tricky = r"C:\'ñ🌮";
+    let sql = update_cell_sql(&CellEdit {
+        database: table.database,
+        table: table.name,
+        change: cell("texto", tricky),
+        key: vec![cell("id", "1")],
+    });
+    assert_eq!(session.run(&sql).await.unwrap().affected_rows, Some(1));
+    let texts = session
+        .run("SELECT texto FROM notas ORDER BY id")
+        .await
+        .unwrap();
+    assert_eq!(texts.rows, [[text(tricky)], [text("b")]]);
+
+    for not_editable in [
+        "SELECT id, UPPER(texto) FROM notas",
+        "SELECT a.id, b.texto FROM notas a JOIN notas b",
+        "SELECT id, texto FROM notas UNION SELECT id, texto FROM notas",
+    ] {
+        let page = session.run(not_editable).await.unwrap();
+        assert_eq!(page.editable, None, "{not_editable}");
+    }
 }
 
 async fn seed_mongo() -> mongodb::error::Result<()> {

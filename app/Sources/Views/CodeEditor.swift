@@ -31,10 +31,11 @@ struct CodeEditor: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.editor = self
-        guard let textView = scrollView.documentView as? NSTextView, textView.string != text else {
-            return
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        textView.isEditable = context.environment.isEnabled
+        if textView.string != text {
+            show(text, in: textView)
         }
-        show(text, in: textView)
     }
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {

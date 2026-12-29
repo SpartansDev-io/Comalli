@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -17,6 +18,7 @@ use super::{
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
 use crate::query::{QueryPage, QueryRequest};
+use crate::route::Route;
 use crate::schema::{ColumnInfo, TableInfo};
 
 const APP_NAME: &str = "Comalli";
@@ -34,13 +36,15 @@ const MAX_COLUMNS: usize = 100;
 
 pub struct MongoDriver {
     config: ConnectionConfig,
+    route: Route,
     client: Slot<Client>,
 }
 
 impl MongoDriver {
-    pub fn new(config: ConnectionConfig) -> Self {
+    pub fn new(config: ConnectionConfig, route: Route) -> Self {
         Self {
             config,
+            route,
             client: Slot::empty(),
         }
     }
@@ -65,8 +69,8 @@ impl MongoDriver {
 
     fn options(&self) -> ClientOptions {
         let address = ServerAddress::Tcp {
-            host: self.config.host.clone(),
-            port: Some(self.config.port),
+            host: self.route.host.clone(),
+            port: Some(self.route.port),
         };
         let mut options = ClientOptions::builder()
             .hosts(vec![address])
@@ -80,10 +84,11 @@ impl MongoDriver {
             .server_selection_timeout(SERVER_SELECTION_TIMEOUT)
             .build();
         options.credential = self.credential();
-        options.tls = self
-            .config
-            .use_tls
-            .then(|| Tls::Enabled(TlsOptions::default()));
+        options.tls = self.config.use_tls.then(|| {
+            let mut tls = TlsOptions::default();
+            tls.ca_file_path = self.config.ca_path.as_ref().map(PathBuf::from);
+            Tls::Enabled(tls)
+        });
         options
     }
 
@@ -223,7 +228,7 @@ fn tabulate(documents: Vec<Document>, next_cursor: Option<String>) -> QueryPage 
         columns,
         rows,
         next_cursor,
-        affected_rows: None,
+        ..Default::default()
     }
 }
 

@@ -5,6 +5,9 @@ import SwiftUI
 struct ResultGrid: NSViewRepresentable {
     let page: QueryPage
     let revision: Int
+    /// Al recargar las mismas filas se conserva el desplazamiento.
+    let position: Int
+    let edit: (_ row: Int, _ column: Int) -> Void
 
     func makeNSView(context: Context) -> NSScrollView {
         let table = CopyableTableView()
@@ -16,6 +19,8 @@ struct ResultGrid: NSViewRepresentable {
         table.style = .fullWidth
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
+        table.target = context.coordinator
+        table.doubleAction = #selector(Coordinator.editClickedCell)
         table.selectedText = { [weak coordinator = context.coordinator] rows in
             coordinator?.tabSeparated(rows) ?? ""
         }
@@ -29,7 +34,8 @@ struct ResultGrid: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let table = scrollView.documentView as? NSTableView else { return }
-        context.coordinator.show(page, revision: revision, in: table)
+        context.coordinator.edit = edit
+        context.coordinator.show(page, revision: revision, position: position, in: table)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -44,8 +50,10 @@ struct ResultGrid: NSViewRepresentable {
         private var columns: [String] = []
         private var rows: [[String?]] = []
         private var revision: Int?
+        private var position: Int?
+        var edit: ((_ row: Int, _ column: Int) -> Void)?
 
-        func show(_ page: QueryPage, revision: Int, in table: NSTableView) {
+        func show(_ page: QueryPage, revision: Int, position: Int, in table: NSTableView) {
             guard revision != self.revision else { return }
             self.revision = revision
             if columns != page.columns {
@@ -58,7 +66,18 @@ struct ResultGrid: NSViewRepresentable {
             }
             rows = page.rows
             table.reloadData()
-            table.scrollRowToVisible(0)
+            if position != self.position {
+                self.position = position
+                table.scrollRowToVisible(0)
+            }
+        }
+
+        @objc func editClickedCell(_ table: NSTableView) {
+            guard rows.indices.contains(table.clickedRow),
+                  table.tableColumns.indices.contains(table.clickedColumn),
+                  let column = Int(table.tableColumns[table.clickedColumn].identifier.rawValue)
+            else { return }
+            edit?(table.clickedRow, column)
         }
 
         func tabSeparated(_ selection: IndexSet) -> String {

@@ -1,9 +1,27 @@
 import Foundation
 @testable import Comalli
 
+/// Servidor de mentira que recuerda lo ejecutado y si hay una transacción.
+actor FakeServer {
+    private(set) var executed: [String] = []
+    private(set) var isInTransaction = false
+
+    func run(_ text: String) {
+        executed.append(text)
+        if text == "START TRANSACTION" { isInTransaction = true }
+    }
+
+    func endTransaction(commit: Bool) throws {
+        guard isInTransaction else { throw ConnectionError.TransactionLost }
+        executed.append(commit ? "COMMIT" : "ROLLBACK")
+        isInTransaction = false
+    }
+}
+
 final class FakeManager: ConnectionManagerProtocol {
     static let info = ServerInfo(version: "9.7", latencyMs: 1.5)
     let failure: ConnectionError?
+    let server = FakeServer()
 
     init(failure: ConnectionError? = nil) {
         self.failure = failure
@@ -26,21 +44,38 @@ final class FakeManager: ConnectionManagerProtocol {
         return ["mysql", "tienda"]
     }
 
-    /// Simula una tabla de tres páginas cuya única celda dice qué se pidió.
+    /// Simula una tabla de tres páginas cuya única celda dice qué se pidió. Las
+    /// escrituras cambian una fila, o ninguna si mencionan `nadie`.
     func query(id: String, request: QueryRequest) async throws -> QueryPage {
         _ = try respond()
+        await server.run(request.text)
+        if request.text.hasPrefix("UPDATE") || request.text.hasPrefix("DELETE") {
+            let affectedRows: UInt64 = request.text.contains("nadie") ? 0 : 1
+            return QueryPage(
+                columns: [], rows: [], nextCursor: nil, affectedRows: affectedRows, editable: nil
+            )
+        }
         let page = request.cursor.flatMap(Int.init) ?? 0
         return QueryPage(
             columns: ["eco"],
             rows: [["\(request.target ?? "-"):\(request.text):\(page)"]],
             nextCursor: page < 2 ? String(page + 1) : nil,
-            affectedRows: nil
+            affectedRows: nil,
+            editable: nil
         )
     }
 
     func describe(id: String, target: String?) async throws -> [TableInfo] {
         _ = try respond()
         return [.orders]
+    }
+
+    func hasOpenTransaction(id: String) async -> Bool {
+        await server.isInTransaction
+    }
+
+    func endTransaction(id: String, commit: Bool) async throws {
+        try await server.endTransaction(commit: commit)
     }
 
     func cancelQuery(queryId: String) {}
@@ -86,14 +121,14 @@ typealias MemoryProfileStore = MemoryStore<[ConnectionProfile]>
 extension ConnectionLibrary {
     static func fake(
         profiles: MemoryProfileStore,
-        failure: ConnectionError? = nil,
+        manager: FakeManager = FakeManager(),
         idleClosures: AsyncStream<String> = AsyncStream { $0.finish() },
         credentials: MemoryCredentialStore = MemoryCredentialStore(),
         tabs: MemoryStore<WorkspaceRegistry.Saved> = MemoryStore(),
         history: MemoryStore<[HistoryEntry]> = MemoryStore()
     ) -> ConnectionLibrary {
         ConnectionLibrary(
-            manager: FakeManager(failure: failure),
+            manager: manager,
             idleClosures: idleClosures,
             profileStore: profiles,
             credentialStore: credentials,

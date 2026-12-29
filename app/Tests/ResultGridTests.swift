@@ -17,10 +17,11 @@ struct ResultGridTests {
             columns: ["id", "id"],
             rows: [["1", nil], ["2", "x"]],
             nextCursor: nil,
-            affectedRows: nil
+            affectedRows: nil,
+            editable: nil
         )
 
-        coordinator.show(page, revision: 1, in: table)
+        coordinator.show(page, revision: 1, position: 1, in: table)
 
         #expect(table.tableColumns.map(\.title) == ["id", "id"])
         #expect(coordinator.numberOfRows(in: table) == 2)
@@ -30,11 +31,15 @@ struct ResultGridTests {
     }
 
     @Test func replacesColumnsWhenTheQueryChanges() {
-        let first = QueryPage(columns: ["a", "b"], rows: [], nextCursor: nil, affectedRows: nil)
-        let second = QueryPage(columns: ["c"], rows: [["1"]], nextCursor: nil, affectedRows: nil)
+        let first = QueryPage(
+            columns: ["a", "b"], rows: [], nextCursor: nil, affectedRows: nil, editable: nil
+        )
+        let second = QueryPage(
+            columns: ["c"], rows: [["1"]], nextCursor: nil, affectedRows: nil, editable: nil
+        )
 
-        coordinator.show(first, revision: 1, in: table)
-        coordinator.show(second, revision: 2, in: table)
+        coordinator.show(first, revision: 1, position: 1, in: table)
+        coordinator.show(second, revision: 2, position: 2, in: table)
 
         #expect(table.tableColumns.map(\.title) == ["c"])
         #expect(cell(row: 0, column: 0)?.stringValue == "1")
@@ -52,13 +57,16 @@ struct ResultGridTests {
             columns: ["a"],
             rows: Array(repeating: ["1"], count: 50),
             nextCursor: nil,
-            affectedRows: nil
+            affectedRows: nil,
+            editable: nil
         )
-        let few = QueryPage(columns: ["b", "c"], rows: [["2", "3"]], nextCursor: nil, affectedRows: nil)
+        let few = QueryPage(
+            columns: ["b", "c"], rows: [["2", "3"]], nextCursor: nil, affectedRows: nil, editable: nil
+        )
 
-        coordinator.show(many, revision: 1, in: table)
+        coordinator.show(many, revision: 1, position: 1, in: table)
         window.layoutIfNeeded()
-        coordinator.show(few, revision: 2, in: table)
+        coordinator.show(few, revision: 2, position: 2, in: table)
         window.layoutIfNeeded()
 
         #expect(table.numberOfRows == 1)

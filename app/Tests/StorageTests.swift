@@ -29,6 +29,20 @@ struct StorageTests {
 
         #expect(profiles.first?.name == "Pedidos")
         #expect(profiles.first?.isReadOnly == false)
+        #expect(profiles.first?.ssh.isEnabled == false)
+    }
+
+    @Test func tunnelAndCertificateReachTheCoreOnlyWhenSet() {
+        var profile = ConnectionProfile(name: "Pedidos")
+        #expect(profile.coreConfig(password: nil).ssh == nil)
+        #expect(profile.coreConfig(password: nil).caPath == nil)
+
+        profile.ssh = SSHSettings(isEnabled: true, host: " bastion ")
+        #expect(profile.coreConfig(password: nil).ssh?.host == "bastion")
+        #expect(profile.coreConfig(password: nil).ssh?.username == nil)
+
+        profile.ssh.host = " "
+        #expect(!profile.isValid)
     }
 
     @Test func missingFileMeansNoConnections() async throws {
