@@ -3,6 +3,7 @@
 
 mod edit;
 mod json;
+mod json_syntax;
 mod lexer;
 mod refine;
 mod statement;

@@ -38,11 +38,6 @@ pub fn validate_json(text: &str) -> Result<()> {
     parse(text).map(drop)
 }
 
-#[uniffi::export]
-pub fn format_json(text: &str) -> Result<String> {
-    Ok(format!("{:#}", parse(text)?))
-}
-
 /// Copia de una fila para crear otra: vacía las columnas que no se pueden repetir,
 /// o las quita si el servidor las pone solo.
 #[uniffi::export]
@@ -145,6 +140,5 @@ mod tests {
             validate_json("{\n  \"a\": ,\n}"),
             Err(invalid("JSON inválido en la línea 2, columna 8".into()))
         );
-        assert_eq!(format_json("[1]").unwrap(), "[\n  1\n]");
     }
 }

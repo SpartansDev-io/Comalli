@@ -166,11 +166,20 @@ struct OpenDocument: Identifiable {
     /// Nada si es una fila nueva.
     let row: Int?
     let content: RowDocument
+    let text: JSONText
     /// Por qué no se puede editar, si es el caso.
     let obstacle: String?
     /// De una fila nueva en SQL solo se envía lo que no quedó igual que aquí: lo
     /// demás toma su valor por defecto.
-    var baseline = ""
+    let baseline: String
+
+    init(row: Int?, content: RowDocument, obstacle: String?, baseline: String = "") {
+        self.row = row
+        self.content = content
+        self.obstacle = obstacle
+        self.baseline = baseline
+        text = JSONText(content.text)
+    }
 
     var isNew: Bool { row == nil }
     var isJSON: Bool { content.format == .json }

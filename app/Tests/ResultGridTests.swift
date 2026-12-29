@@ -226,7 +226,7 @@ struct ResultGridTests {
 
     @Test func commentsAndFormatsFromTheEditor() {
         let editor = FocusReportingTextView(frame: .zero)
-        editor.dialect = { .mySql }
+        editor.syntax = { .sql(.mySql) }
         editor.string = "select 1"
         editor.toggleLineComment(nil)
         #expect(editor.string == "-- select 1")

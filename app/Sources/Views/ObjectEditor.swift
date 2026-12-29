@@ -27,7 +27,7 @@ struct ObjectEditor: View {
             CodeEditor(
                 text: $text,
                 isEditable: !isBusy && !workspace.profile.isReadOnly,
-                syntax: workspace.profile.engine.dialect
+                syntax: workspace.profile.engine.dialect.map(CodeSyntax.sql)
             )
             Divider()
             if let errorMessage {

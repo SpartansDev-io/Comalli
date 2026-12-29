@@ -90,7 +90,7 @@ struct StructureSheet: View {
             case .columns: ColumnTable(columns: draft.columns)
             case .indexes: IndexTable(indexes: draft.indexes)
             case .keys: KeyTable(keys: draft.keys)
-            case .definition: CodeEditor(text: .constant(definition ?? ""), isEditable: false, syntax: .mySql)
+            case .definition: CodeEditor(text: .constant(definition ?? ""), isEditable: false, syntax: .sql(.mySql))
             }
         }
     }

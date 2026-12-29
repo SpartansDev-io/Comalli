@@ -7,6 +7,7 @@ struct CellEditor: View {
     let cell: EditedCell
     let allowsNull: Bool
     let apply: (String?) -> Void
+    private let original: JSONText
     @State private var text: String
     @State private var isNull: Bool
 
@@ -14,14 +15,15 @@ struct CellEditor: View {
         self.cell = cell
         self.allowsNull = allowsNull
         self.apply = apply
-        _text = State(initialValue: cell.value ?? "")
+        original = JSONText(cell.value ?? "")
+        _text = State(initialValue: original.shown)
         _isNull = State(initialValue: cell.value == nil)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Editar \(cell.name)").font(.headline)
-            CodeEditor(text: $text, isEditable: !isNull, syntax: isStructure ? .mySql : nil)
+            CodeEditor(text: $text, isEditable: !isNull, syntax: isStructure ? .json : nil)
                 .border(.separator)
                 .opacity(isNull ? 0.4 : 1)
             HStack {
@@ -47,7 +49,7 @@ struct CellEditor: View {
         .frame(minWidth: 520, minHeight: 320)
     }
 
-    private var newValue: String? { isNull ? nil : text }
+    private var newValue: String? { isNull ? nil : original.stored(from: text) }
 
     private var isStructure: Bool {
         cell.value?.hasPrefix("{") == true || cell.value?.hasPrefix("[") == true

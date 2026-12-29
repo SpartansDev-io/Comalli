@@ -113,6 +113,7 @@ extension QueryTab {
     func save(_ edited: String, over document: OpenDocument) async throws {
         guard let workspace, let page else { throw ConnectionError.NotConnected }
         let original = document.content.text
+        let edited = document.text.stored(from: edited)
         try await whileRunning {
             guard let index = document.row else {
                 return try await insert(edited, over: document, in: workspace)

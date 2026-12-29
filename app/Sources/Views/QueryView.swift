@@ -74,9 +74,8 @@ struct QueryView: View {
 
     private var engine: DatabaseEngine { workspace.profile.engine }
 
-    /// Un filtro JSON se lee bien con los colores de SQL.
-    private var syntax: SqlDialect? {
-        engine == .mongodb ? .mySql : engine.dialect
+    private var syntax: CodeSyntax? {
+        engine == .mongodb ? .json : engine.dialect.map(CodeSyntax.sql)
     }
 
     private var controls: some View {
