@@ -21,9 +21,20 @@ pub fn bytes_cell(bytes: Vec<u8>) -> String {
 }
 
 pub fn value_cell(value: Value) -> Option<String> {
+    value_text(value, bytes_cell)
+}
+
+/// El valor completo, para exportar o ver una fila entera.
+pub fn full_value(value: Value) -> Option<String> {
+    value_text(value, |bytes| {
+        String::from_utf8(bytes).unwrap_or_else(|error| hex(error.as_bytes()))
+    })
+}
+
+fn value_text(value: Value, bytes_text: fn(Vec<u8>) -> String) -> Option<String> {
     match value {
         Value::NULL => None,
-        Value::Bytes(bytes) => Some(bytes_cell(bytes)),
+        Value::Bytes(bytes) => Some(bytes_text(bytes)),
         Value::Int(number) => Some(number.to_string()),
         Value::UInt(number) => Some(number.to_string()),
         Value::Float(number) => Some(number.to_string()),
@@ -33,15 +44,19 @@ pub fn value_cell(value: Value) -> Option<String> {
 }
 
 fn hex_cell(bytes: &[u8]) -> String {
-    let mut text = String::from("0x");
-    for byte in bytes.iter().take(MAX_BINARY_BYTES) {
-        // Escribir en un `String` no puede fallar.
-        let _ = write!(text, "{byte:02x}");
-    }
+    let mut text = hex(&bytes[..bytes.len().min(MAX_BINARY_BYTES)]);
     if bytes.len() > MAX_BINARY_BYTES {
         let _ = write!(text, "… ({} bytes)", bytes.len());
     }
     text
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::from("0x"), |mut text, byte| {
+        // Escribir en un `String` no puede fallar.
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
 }
 
 #[cfg(test)]

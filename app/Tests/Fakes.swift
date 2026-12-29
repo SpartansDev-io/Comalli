@@ -87,6 +87,19 @@ final class FakeManager: ConnectionManagerProtocol {
         return [.orders]
     }
 
+    func fullRow(id: String, request: RowRequest) async throws -> String {
+        "\(request.query.cursor ?? "0"):\(request.index)"
+    }
+
+    func exportCsv(
+        id: String,
+        request: QueryRequest,
+        columns: [String],
+        path: String
+    ) async throws -> ExportSummary {
+        ExportSummary(rows: 3, isTruncated: false)
+    }
+
     func hasOpenTransaction(id: String) async -> Bool {
         await server.isInTransaction
     }
@@ -110,7 +123,8 @@ extension TableInfo {
         name: "pedidos",
         columns: ["id", "cliente", "total"].map {
             ColumnInfo(name: $0, dataType: "int", isPrimaryKey: $0 == "id", isNullable: false)
-        }
+        },
+        indexes: []
     )
 }
 

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use async_trait::async_trait;
 use redis::aio::MultiplexedConnection;
 use redis::{
@@ -7,10 +9,10 @@ use redis::{
 
 use super::cell::bytes_cell;
 use super::slot::Slot;
-use super::{CONNECT_TIMEOUT, DatabaseDriver, PAGE_SIZE};
+use super::{CONNECT_TIMEOUT, DatabaseDriver, PAGE_SIZE, unsupported};
 use crate::config::ConnectionConfig;
 use crate::error::{ConnectionError, Result};
-use crate::query::{QueryPage, QueryRequest};
+use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest};
 use crate::route::Route;
 use crate::schema::TableInfo;
 
@@ -123,6 +125,19 @@ impl DatabaseDriver for RedisDriver {
     /// La base se elige en la configuración de la conexión.
     async fn list_targets(&self) -> Result<Vec<String>> {
         Ok(Vec::new())
+    }
+
+    async fn full_row(&self, _request: RowRequest) -> Result<String> {
+        Err(unsupported())
+    }
+
+    async fn export(
+        &self,
+        _request: QueryRequest,
+        _columns: Vec<String>,
+        _path: PathBuf,
+    ) -> Result<ExportSummary> {
+        Err(unsupported())
     }
 
     async fn describe(&self, _target: Option<String>) -> Result<Vec<TableInfo>> {

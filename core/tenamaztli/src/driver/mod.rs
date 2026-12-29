@@ -5,6 +5,7 @@ mod redis;
 mod slot;
 mod transaction;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use async_trait::async_trait;
 
 use crate::config::{ConnectionConfig, Engine};
 use crate::error::{ConnectionError, Result};
-use crate::query::{QueryPage, QueryRequest};
+use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest};
 use crate::route::Route;
 use crate::schema::TableInfo;
 
@@ -20,6 +21,9 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Los sockets se abren solo si hay operaciones simultáneas que los necesiten.
 pub const MAX_CONNECTIONS_PER_SERVER: usize = 5;
 pub const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
+pub const EXPORT_LIMIT: usize = 100_000;
+/// Menor que `IDLE_TIMEOUT`, para que la conexión no se cierre a la mitad.
+pub const EXPORT_TIMEOUT: Duration = Duration::from_mins(4);
 pub const PAGE_SIZE: usize = 200;
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
@@ -37,6 +41,15 @@ pub trait DatabaseDriver: Send + Sync {
     async fn describe(&self, target: Option<String>) -> Result<Vec<TableInfo>>;
     /// Soltar el futuro cancela la consulta también en el servidor.
     async fn query(&self, request: QueryRequest) -> Result<QueryPage>;
+    /// La fila completa como JSON legible.
+    async fn full_row(&self, request: RowRequest) -> Result<String>;
+    /// Escribe el resultado completo, hasta `EXPORT_LIMIT` filas.
+    async fn export(
+        &self,
+        request: QueryRequest,
+        columns: Vec<String>,
+        path: PathBuf,
+    ) -> Result<ExportSummary>;
     /// Solo `MySQL` las admite.
     async fn has_open_transaction(&self) -> bool {
         false
@@ -65,6 +78,18 @@ fn parse_offset(cursor: Option<&str>) -> Result<usize> {
             detail: "cursor de página inválido".into(),
         })
     })
+}
+
+fn row_changed() -> ConnectionError {
+    ConnectionError::InvalidQuery {
+        detail: "los datos cambiaron; ejecuta la consulta de nuevo".into(),
+    }
+}
+
+fn unsupported() -> ConnectionError {
+    ConnectionError::InvalidQuery {
+        detail: "este motor no admite esa operación".into(),
+    }
 }
 
 /// Los motores piden una fila de más; si llegó, hay otra página.

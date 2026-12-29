@@ -9,6 +9,8 @@ extension ConnectionError: LocalizedError {
             "No se pudo abrir el túnel SSH. \(detail)"
         case .TransactionLost:
             "La transacción ya se había deshecho, así que no se guardó nada."
+        case .File(let detail):
+            "No se pudo escribir el archivo. \(detail)"
         case .Cancelled:
             "Consulta cancelada."
         case .ReadOnly:

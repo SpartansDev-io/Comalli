@@ -1,6 +1,13 @@
 import Foundation
 
 enum SQLText {
+    /// Un nombre con espacios o guiones necesita comillas invertidas.
+    static func identifier(_ name: String) -> String {
+        name.allSatisfy(CompletionEngine.isWord)
+            ? name
+            : "`\(name.replacingOccurrences(of: "`", with: "``"))`"
+    }
+
     /// Una selección se respeta tal cual, lo que permite ejecutar procedimientos
     /// con `;` dentro.
     static func executableText(

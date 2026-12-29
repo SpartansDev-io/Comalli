@@ -7,14 +7,23 @@ struct CodeEditor: NSViewRepresentable {
     typealias Completions = (_ text: String, _ location: Int, _ isManual: Bool) -> CompletionList?
 
     @Binding var text: String
+    var isEditable = true
     let highlightsSyntax: Bool
-    let selectionChanged: (NSRange) -> Void
-    let completions: Completions
+    var focused: () -> Void = {}
+    var selectionChanged: (NSRange) -> Void = { _ in }
+    var completions: Completions = { _, _, _ in nil }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
-        guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
+        let textView = FocusReportingTextView(frame: .zero)
+        textView.focused = { [weak coordinator = context.coordinator] in
+            coordinator?.editor.focused()
+        }
         textView.delegate = context.coordinator
+        textView.minSize = .zero
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = .width
+        textView.textContainer?.widthTracksTextView = true
         textView.isRichText = false
         textView.allowsUndo = true
         textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
@@ -26,13 +35,17 @@ struct CodeEditor: NSViewRepresentable {
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.isContinuousSpellCheckingEnabled = false
         show(text, in: textView)
+
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.documentView = textView
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.editor = self
         guard let textView = scrollView.documentView as? NSTextView else { return }
-        textView.isEditable = context.environment.isEnabled
+        textView.isEditable = isEditable
         if textView.string != text {
             show(text, in: textView)
         }
@@ -143,5 +156,17 @@ struct CodeEditor: NSViewRepresentable {
             textView.insertText(completion.text, replacementRange: range)
             isAccepting = false
         }
+    }
+}
+
+final class FocusReportingTextView: NSTextView {
+    var focused: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let isFocused = super.becomeFirstResponder()
+        if isFocused {
+            focused?()
+        }
+        return isFocused
     }
 }

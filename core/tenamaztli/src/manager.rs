@@ -1,9 +1,10 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::config::ConnectionConfig;
 use crate::driver::create_driver;
 use crate::error::Result;
-use crate::query::{QueryPage, QueryRequest};
+use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest};
 use crate::route::Route;
 use crate::schema::TableInfo;
 use crate::session::{ServerInfo, SessionRegistry, disconnect, handshake};
@@ -57,6 +58,24 @@ impl ConnectionManager {
 
     pub async fn query(&self, id: String, request: QueryRequest) -> Result<QueryPage> {
         self.registry.query(&id, request).await
+    }
+
+    pub async fn full_row(&self, id: String, request: RowRequest) -> Result<String> {
+        self.registry.full_row(&id, request).await
+    }
+
+    /// Exporta todo el resultado a un CSV, no solo la página visible. En
+    /// `MongoDB` las columnas son las indicadas, porque cada documento puede
+    /// tener otras.
+    pub async fn export_csv(
+        &self,
+        id: String,
+        request: QueryRequest,
+        columns: Vec<String>,
+        path: String,
+    ) -> Result<ExportSummary> {
+        let path = PathBuf::from(path);
+        self.registry.export(&id, request, columns, path).await
     }
 
     /// Un error o el paso del tiempo también pueden cerrar la transacción.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use tenamaztli::{
     CellEdit, CellValue, ConnectionConfig, ConnectionError, ConnectionManager, ConnectionObserver,
-    Engine, QueryPage, QueryRequest, TransactionMode, update_cell_sql,
+    Engine, QueryPage, QueryRequest, RowRequest, TransactionMode, update_cell_sql,
 };
 
 const ID: &str = "consulta";
@@ -47,14 +47,18 @@ impl Session {
     }
 
     async fn page(&self, text: &str, cursor: Option<String>) -> Result<QueryPage, ConnectionError> {
-        let request = QueryRequest {
+        let request = self.request(text, cursor);
+        self.manager.query(ID.into(), request).await
+    }
+
+    fn request(&self, text: &str, cursor: Option<String>) -> QueryRequest {
+        QueryRequest {
             id: text.into(),
             text: text.into(),
             target: self.target.clone(),
             cursor,
             ..Default::default()
-        };
-        self.manager.query(ID.into(), request).await
+        }
     }
 
     async fn run(&self, text: &str) -> Result<QueryPage, ConnectionError> {
@@ -74,7 +78,10 @@ async fn mysql_pages_through_two_hundred_rows_at_a_time() {
          SELECT i, i FROM n ORDER BY i DESC; ";
 
     let first = session.run(numbers).await.unwrap();
-    let second = session.page(numbers, first.next_cursor).await.unwrap();
+    let second = session
+        .page(numbers, first.next_cursor.clone())
+        .await
+        .unwrap();
     let third = session.page(numbers, second.next_cursor).await.unwrap();
 
     assert_eq!(first.columns, ["i", "i"]);
@@ -183,7 +190,7 @@ async fn mysql_lists_databases_and_paginates_listings() {
     let databases = session.manager.list_targets(ID.into()).await.unwrap();
     let first = session.run("SHOW VARIABLES").await.unwrap();
     let second = session
-        .page("SHOW VARIABLES", first.next_cursor)
+        .page("SHOW VARIABLES", first.next_cursor.clone())
         .await
         .unwrap();
 
@@ -220,7 +227,7 @@ async fn mysql_describes_tables_with_their_columns() {
     let session = Session::open(Engine::MySql, false).await.unwrap();
     session.run("DROP TABLE IF EXISTS descrita").await.unwrap();
     session
-        .run("CREATE TABLE descrita (id INT PRIMARY KEY, nota VARCHAR(20))")
+        .run("CREATE TABLE descrita (id INT PRIMARY KEY, nota VARCHAR(20), UNIQUE por_nota (nota, id))")
         .await
         .unwrap();
 
@@ -234,6 +241,9 @@ async fn mysql_describes_tables_with_their_columns() {
         .iter()
         .find(|table| table.name == "descrita")
         .unwrap();
+    let index = table.indexes.iter().find(|index| index.name == "por_nota");
+    assert_eq!(index.unwrap().columns, ["nota", "id"]);
+    assert!(index.unwrap().is_unique);
     let columns: Vec<_> = table
         .columns
         .iter()
@@ -473,6 +483,78 @@ async fn mysql_edits_a_cell_identified_by_its_primary_key() {
     }
 }
 
+fn full_row(page: &QueryPage, index: u32, query: QueryRequest) -> RowRequest {
+    RowRequest {
+        query,
+        index,
+        columns: page.columns.clone(),
+        cells: page.rows[index as usize].clone(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "requiere docker-compose"]
+async fn mysql_reads_a_full_row_and_exports_every_page() {
+    let session = Session::open(Engine::MySql, false).await.unwrap();
+    session.run("DROP TABLE IF EXISTS largas").await.unwrap();
+    session
+        .run("CREATE TABLE largas (id INT PRIMARY KEY, texto TEXT, datos JSON)")
+        .await
+        .unwrap();
+    session
+        .run(
+            r#"INSERT INTO largas
+               WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 450)
+               SELECT i, IF(i = 201, REPEAT('ñ', 3000), NULL), '{"a": [1]}' FROM n"#,
+        )
+        .await
+        .unwrap();
+    let query = session.request("SELECT * FROM largas ORDER BY id", Some("200".into()));
+    let page = session
+        .manager
+        .query(ID.into(), query.clone())
+        .await
+        .unwrap();
+
+    let request = full_row(&page, 0, query.clone());
+    let json = session.manager.full_row(ID.into(), request).await.unwrap();
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["id"], 201);
+    assert_eq!(json["texto"].as_str().unwrap().chars().count(), 3000);
+    assert_eq!(json["datos"]["a"][0], 1);
+
+    let mut stale = full_row(&page, 0, query.clone());
+    stale.cells[0] = text("7");
+    let outcome = session.manager.full_row(ID.into(), stale).await;
+    assert!(matches!(outcome, Err(ConnectionError::InvalidQuery { .. })));
+
+    let path = std::env::temp_dir().join("comalli-exportacion.csv");
+    let file = path.to_string_lossy().into_owned();
+    let export = |request| {
+        session
+            .manager
+            .export_csv(ID.into(), request, vec![], file.clone())
+    };
+    let summary = export(query).await.unwrap();
+    let contents = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!((summary.rows, summary.is_truncated), (450, false));
+    assert_eq!(contents.lines().count(), 451);
+    assert_eq!(contents.lines().nth(1), Some(r#"1,,"{""a"": [1]}""#));
+
+    let write = session.request("DELETE FROM largas", None);
+    assert!(export(write).await.is_err());
+    assert_eq!(
+        session
+            .run("SELECT id FROM largas")
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        200
+    );
+}
+
 async fn seed_mongo() -> mongodb::error::Result<()> {
     let uri = format!("mongodb://root:{PASSWORD}@127.0.0.1:37017");
     let client = mongodb::Client::with_uri_str(uri).await?;
@@ -497,17 +579,33 @@ async fn mongo_filters_and_paginates_a_collection() {
     let fields = fields.await.unwrap();
     let first = session.run(r#"{"pagado": true}"#).await.unwrap();
     let second = session
-        .page(r#"{"pagado": true}"#, first.next_cursor)
+        .page(r#"{"pagado": true}"#, first.next_cursor.clone())
         .await
         .unwrap();
     let invalid = session.run("{pagado: true}").await;
+    let request = session.request(r#"{"pagado": true}"#, None);
+    let json = full_row(&first, 1, request.clone());
+    let json = session.manager.full_row(ID.into(), json).await.unwrap();
+    let path = std::env::temp_dir().join("comalli-mongo.csv");
+    let file = path.to_string_lossy().into_owned();
+    let columns = vec!["folio".into(), "nada".into()];
+    let export = session
+        .manager
+        .export_csv(ID.into(), request, columns, file);
+    let summary = export.await.unwrap();
+    let csv = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
 
     assert!(targets.contains(&"tienda.pedidos".into()));
     assert_eq!(fields[0].columns.len(), 3);
+    assert_eq!(fields[0].indexes[0].columns, ["_id"]);
     assert_eq!(first.columns, ["_id", "folio", "pagado"]);
     assert_eq!(first.rows[1][1..], [text("2"), text("true")]);
     assert_eq!((first.rows.len(), second.rows.len()), (200, 25));
     assert_eq!(second.next_cursor, None);
+    assert!(json.contains("\"folio\": 2"), "{json}");
+    assert_eq!(summary.rows, 225);
+    assert_eq!(csv.lines().nth(2), Some("2,"));
     assert!(matches!(invalid, Err(ConnectionError::InvalidQuery { .. })));
 }
 

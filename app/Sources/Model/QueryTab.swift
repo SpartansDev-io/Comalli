@@ -28,6 +28,8 @@ final class QueryTab: Identifiable {
     private(set) var elapsed = Duration.zero
     private(set) var isRunning = false
     private(set) var errorMessage: String?
+    /// Resultado de la última exportación.
+    private(set) var notice: String?
 
     /// En unidades UTF-16, como la entrega el editor.
     @ObservationIgnored var selection = NSRange(location: 0, length: 0)
@@ -126,13 +128,9 @@ final class QueryTab: Identifiable {
     private func show(cursors requested: [String?], isReload: Bool = false) async {
         guard let workspace, !isRunning else { return }
         isRunning = true
+        notice = nil
         defer { isRunning = false }
-        executed = QueryRequest(
-            text: executed.text,
-            target: executed.target,
-            cursor: requested.last ?? nil,
-            transaction: executed.transaction
-        )
+        executed = request(cursor: requested.last ?? nil)
         let start = ContinuousClock.now
         do {
             page = try await workspace.query(executed)
@@ -152,5 +150,48 @@ final class QueryTab: Identifiable {
         page = nil
         cursors = [nil]
         errorMessage = error.localizedDescription
+    }
+}
+
+// MARK: - Filas
+
+extension QueryTab {
+    /// Redis no guarda un resultado que se pueda volver a leer por posición.
+    var canReadAgain: Bool {
+        workspace?.profile.engine != .redis && page != nil && page?.affectedRows == nil
+    }
+
+    func rowJSON(at index: Int) async throws -> String {
+        guard let workspace, let page else { throw ConnectionError.NotConnected }
+        return try await workspace.fullRow(
+            RowRequest(
+                query: request(cursor: executed.cursor),
+                index: UInt32(index),
+                columns: page.columns,
+                cells: page.rows[index]
+            )
+        )
+    }
+
+    /// Vuelve a ejecutar la consulta para escribir todas sus filas, no solo la
+    /// página visible.
+    func export(to file: URL) async throws {
+        guard let workspace, let page, !isRunning else { return }
+        isRunning = true
+        defer { isRunning = false }
+        executed = request(cursor: executed.cursor)
+        let summary = try await workspace.exportCSV(executed, columns: page.columns, to: file)
+        notice = summary.isTruncated
+            ? "Exportadas las primeras \(summary.rows) filas: hay más"
+            : "Filas exportadas: \(summary.rows)"
+    }
+
+    private func request(cursor: String?) -> QueryRequest {
+        QueryRequest(
+            text: executed.text,
+            target: executed.target,
+            cursor: cursor,
+            transaction: executed.transaction
+        )
     }
 }

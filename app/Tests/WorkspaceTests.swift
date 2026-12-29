@@ -52,6 +52,65 @@ struct WorkspaceTests {
         #expect(workspace.tabs.map(\.text) == ["2"])
     }
 
+    @Test func splittingShowsTwoTabsAndClosingOneJoinsThem() throws {
+        let library = ConnectionLibrary.fake(profiles: MemoryStore([shop]))
+        let workspace = library.workspace(for: shop)
+        let first = try #require(workspace.selectedTab)
+
+        workspace.toggleSplit()
+        #expect(workspace.visibleTabs.count == 2)
+        #expect(workspace.selectedTab?.id == workspace.tabs[1].id)
+
+        workspace.selectedTabID = first.id
+        #expect(workspace.visibleTabs.map(\.id) == workspace.tabs.map(\.id))
+        #expect(workspace.snapshot.splitTabID == workspace.tabs[1].id)
+
+        workspace.openTab(text: "3")
+        #expect(workspace.visibleTabs.map(\.text) == ["3", ""])
+
+        workspace.close(try #require(workspace.selectedTab))
+        #expect(!workspace.isSplit)
+        #expect(workspace.selectedTab?.text.isEmpty == true)
+    }
+
+    @Test func browsingATableReusesAnEmptyTab() async {
+        let library = ConnectionLibrary.fake(profiles: MemoryStore([shop]))
+        let workspace = library.workspace(for: shop)
+
+        await workspace.browse("pedidos", in: "tienda")
+        #expect(workspace.tabs.count == 2)
+        workspace.openTab()
+        await workspace.browse("líneas-pedido", in: "tienda")
+
+        #expect(workspace.tabs.count == 3)
+        #expect(workspace.selectedTab?.text == "SELECT * FROM `líneas-pedido`")
+        #expect(workspace.selectedTab?.page != nil)
+    }
+
+    @Test func rowsAndExportsUseTheExecutedPage() async throws {
+        let library = ConnectionLibrary.fake(profiles: MemoryStore([shop]))
+        let tab = try #require(library.workspace(for: shop).selectedTab)
+        #expect(!tab.canReadAgain)
+        await tab.run()
+        await tab.showNextPage()
+
+        #expect(tab.canReadAgain)
+        #expect(try await tab.rowJSON(at: 0) == "1:0")
+        try await tab.export(to: URL(filePath: "/tmp/x.csv"))
+        #expect(tab.notice == "Filas exportadas: 3")
+        #expect(!tab.isRunning)
+    }
+
+    @Test func paletteRanksPrefixesBeforeScatteredLetters() {
+        let items = ["pedidos_cliente", "Cerrar pestaña", "clientes"].map {
+            PaletteItem(id: $0, title: $0, detail: "", symbol: "", action: {})
+        }
+
+        #expect(PaletteSearch.results(for: "cli", in: items).map(\.id) == ["clientes", "pedidos_cliente"])
+        #expect(PaletteSearch.results(for: "pcl", in: items).map(\.id) == ["pedidos_cliente"])
+        #expect(PaletteSearch.results(for: "", in: items).count == 3)
+    }
+
     @Test func historyKeepsFavoritesAndSkipsCredentials() async {
         let library = ConnectionLibrary.fake(profiles: MemoryStore([shop]))
         let workspace = library.workspace(for: shop)

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct QueryView: View {
     let workspace: Workspace
@@ -6,6 +7,7 @@ struct QueryView: View {
     @Environment(ConnectionLibrary.self) private var library
     @State private var showsHistory = false
     @State private var editedCell: EditableCell?
+    @State private var shownRow: RowJSON?
 
     var body: some View {
         VSplitView {
@@ -14,6 +16,7 @@ struct QueryView: View {
                 CodeEditor(
                     text: $tab.text,
                     highlightsSyntax: engine != .redis,
+                    focused: { workspace.selectedTabID = tab.id },
                     selectionChanged: { tab.selection = $0 },
                     completions: completions
                 )
@@ -24,7 +27,7 @@ struct QueryView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(tab.isRunning ? 0.4 : 1)
                 Divider()
-                PageBar(tab: tab)
+                PageBar(tab: tab, export: export)
             }
             .frame(minHeight: 140)
             .layoutPriority(1)
@@ -32,6 +35,7 @@ struct QueryView: View {
         .sheet(item: $editedCell) { cell in
             CellEditor(cell: cell) { try await tab.apply($0, to: cell) }
         }
+        .sheet(item: $shownRow) { RowViewer(row: $0) }
         .confirmationDialog(
             "¿Ejecutar esta sentencia?",
             isPresented: $tab.unconfirmed.isPresent(),
@@ -43,6 +47,11 @@ struct QueryView: View {
         } message: { query in
             Text("\(query.warning)\n\n\(query.text.prefix(300))")
         }
+    }
+
+    /// Con el panel dividido, los atajos son del lado que tiene el foco.
+    private func shortcut(_ key: KeyEquivalent) -> KeyboardShortcut? {
+        workspace.selectedTabID == tab.id ? KeyboardShortcut(key) : nil
     }
 
     private var engine: DatabaseEngine { workspace.profile.engine }
@@ -59,7 +68,7 @@ struct QueryView: View {
             }
             Spacer()
             Button("Historial", systemImage: "clock") { showsHistory = true }
-                .keyboardShortcut("y")
+                .keyboardShortcut(shortcut("y"))
                 .help("Historial y favoritas (⌘Y)")
                 .popover(isPresented: $showsHistory) {
                     HistoryPanel(workspace: workspace) { showsHistory = false }
@@ -67,13 +76,13 @@ struct QueryView: View {
             if tab.isRunning {
                 ProgressView().controlSize(.small)
                 Button("Cancelar", systemImage: "stop.fill") { tab.cancel() }
-                    .keyboardShortcut(".")
+                    .keyboardShortcut(shortcut("."))
                     .help("Cancelar (⌘.)")
             } else {
                 Button("Ejecutar", systemImage: "play.fill") {
                     Task { await tab.run() }
                 }
-                .keyboardShortcut(.return)
+                .keyboardShortcut(shortcut(.return))
                 .help("Ejecutar la selección o la sentencia del cursor (⌘↩)")
             }
         }
@@ -85,11 +94,24 @@ struct QueryView: View {
             .completions(in: text, at: location, isManual: isManual)
     }
 
-    private func edit(_ page: QueryPage, row: Int, column: Int) async {
-        do {
-            editedCell = try await workspace.editableCell(in: page, row: row, column: column)
-        } catch {
-            library.errorMessage = error.localizedDescription
+    private func reporting(_ operation: @escaping @MainActor () async throws -> Void) {
+        Task {
+            do {
+                try await operation()
+            } catch {
+                library.errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func export() {
+        reporting {
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.commaSeparatedText]
+            panel.nameFieldStringValue = "\(workspace.profile.name).csv"
+            if await panel.begin() == .OK, let file = panel.url {
+                try await tab.export(to: file)
+            }
         }
     }
 
@@ -115,9 +137,19 @@ struct QueryView: View {
                 )
             )
         } else if let page = tab.page {
-            ResultGrid(page: page, revision: tab.revision, position: tab.position) { row, column in
-                Task { await edit(page, row: row, column: column) }
-            }
+            ResultGrid(
+                page: page,
+                revision: tab.revision,
+                position: tab.position,
+                actions: ResultGrid.Actions(
+                    edit: { row, column in
+                        reporting { editedCell = try await workspace.editableCell(in: page, row: row, column: column) }
+                    },
+                    showJSON: tab.canReadAgain ? { row in
+                        reporting { shownRow = RowJSON(text: try await tab.rowJSON(at: row)) }
+                    } : nil
+                )
+            )
         } else {
             ContentUnavailableView(
                 "Sin resultados todavía",
@@ -130,6 +162,7 @@ struct QueryView: View {
 
 private struct PageBar: View {
     let tab: QueryTab
+    let export: () -> Void
 
     var body: some View {
         HStack {
@@ -138,7 +171,13 @@ private struct PageBar: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
+            if let notice = tab.notice {
+                Text(notice)
+            }
             Spacer()
+            Button("Exportar todo a CSV", systemImage: "square.and.arrow.up", action: export)
+                .disabled(tab.isRunning || !tab.canReadAgain)
+                .help("Exportar todo el resultado a CSV")
             Button("Página anterior", systemImage: "chevron.left") {
                 Task { await tab.showPreviousPage() }
             }

@@ -1866,6 +1866,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -2111,7 +2113,7 @@ dependencies = [
 
 [[package]]
 name = "tenamaztli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "bson",
@@ -2406,7 +2408,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "uniffi",
 ]

@@ -7,7 +7,13 @@ struct ResultGrid: NSViewRepresentable {
     let revision: Int
     /// Al recargar las mismas filas se conserva el desplazamiento.
     let position: Int
-    let edit: (_ row: Int, _ column: Int) -> Void
+    let actions: Actions
+
+    struct Actions {
+        let edit: (_ row: Int, _ column: Int) -> Void
+        /// Nada, si el motor no permite volver a leer la fila.
+        let showJSON: ((_ row: Int) -> Void)?
+    }
 
     func makeNSView(context: Context) -> NSScrollView {
         let table = CopyableTableView()
@@ -21,6 +27,7 @@ struct ResultGrid: NSViewRepresentable {
         table.delegate = context.coordinator
         table.target = context.coordinator
         table.doubleAction = #selector(Coordinator.editClickedCell)
+        table.menu = context.coordinator.makeMenu()
         table.selectedText = { [weak coordinator = context.coordinator] rows in
             coordinator?.tabSeparated(rows) ?? ""
         }
@@ -34,7 +41,7 @@ struct ResultGrid: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let table = scrollView.documentView as? NSTableView else { return }
-        context.coordinator.edit = edit
+        context.coordinator.actions = actions
         context.coordinator.show(page, revision: revision, position: position, in: table)
     }
 
@@ -43,7 +50,7 @@ struct ResultGrid: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuItemValidation {
         private static let cellIdentifier = NSUserInterfaceItemIdentifier("cell")
         private static let columnWidth: CGFloat = 160
 
@@ -51,11 +58,13 @@ struct ResultGrid: NSViewRepresentable {
         private var rows: [[String?]] = []
         private var revision: Int?
         private var position: Int?
-        var edit: ((_ row: Int, _ column: Int) -> Void)?
+        private weak var table: NSTableView?
+        var actions: Actions?
 
         func show(_ page: QueryPage, revision: Int, position: Int, in table: NSTableView) {
             guard revision != self.revision else { return }
             self.revision = revision
+            self.table = table
             if columns != page.columns {
                 // Al cambiar columnas la tabla pide celdas de las filas que conoce;
                 // con la página nueva a medias, esas filas podrían no existir.
@@ -72,12 +81,45 @@ struct ResultGrid: NSViewRepresentable {
             }
         }
 
-        @objc func editClickedCell(_ table: NSTableView) {
-            guard rows.indices.contains(table.clickedRow),
+        func makeMenu() -> NSMenu {
+            let menu = NSMenu()
+            for (title, action) in [
+                ("Editar celda…", #selector(editClickedCell)),
+                ("Copiar celda", #selector(copyClickedCell)),
+                ("Ver fila como JSON", #selector(showClickedRow))
+            ] {
+                menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+            }
+            return menu
+        }
+
+        func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+            guard clickedCell != nil else { return false }
+            return menuItem.action != #selector(showClickedRow) || actions?.showJSON != nil
+        }
+
+        @objc private func copyClickedCell() {
+            guard let cell = clickedCell else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(rows[cell.row][cell.column] ?? "", forType: .string)
+        }
+
+        @objc private func showClickedRow() {
+            guard let cell = clickedCell else { return }
+            actions?.showJSON?(cell.row)
+        }
+
+        @objc func editClickedCell() {
+            guard let cell = clickedCell else { return }
+            actions?.edit(cell.row, cell.column)
+        }
+
+        private var clickedCell: (row: Int, column: Int)? {
+            guard let table, rows.indices.contains(table.clickedRow),
                   table.tableColumns.indices.contains(table.clickedColumn),
                   let column = Int(table.tableColumns[table.clickedColumn].identifier.rawValue)
-            else { return }
-            edit?(table.clickedRow, column)
+            else { return nil }
+            return (table.clickedRow, column)
         }
 
         func tabSeparated(_ selection: IndexSet) -> String {

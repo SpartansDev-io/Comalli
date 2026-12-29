@@ -1,26 +1,29 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use mysql_async::consts::{ColumnFlags, ColumnType, StatusFlags};
 use mysql_async::prelude::{Protocol, Queryable};
 use mysql_async::{
     Column, Conn, Error, OptsBuilder, Pool, PoolConstraints, PoolOpts, QueryResult, Row, SslOpts,
+    Value,
 };
 use tokio::runtime::Handle;
 use tokio::time::timeout;
 
-use super::cell::value_cell;
+use super::cell::{full_value, value_cell};
 use super::slot::Slot;
 use super::transaction::{TransactionSlot, TransactionTurn};
 use super::{
-    CONNECT_TIMEOUT, DatabaseDriver, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER, PAGE_SIZE,
-    QUERY_TIMEOUT, next_offset, parse_offset,
+    CONNECT_TIMEOUT, DatabaseDriver, EXPORT_LIMIT, EXPORT_TIMEOUT, IDLE_TIMEOUT,
+    MAX_CONNECTIONS_PER_SERVER, PAGE_SIZE, QUERY_TIMEOUT, next_offset, parse_offset, row_changed,
 };
 use crate::config::ConnectionConfig;
+use crate::csv::CsvFile;
 use crate::error::{ConnectionError, Result};
-use crate::query::{QueryPage, QueryRequest, TransactionMode};
+use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest, TransactionMode};
 use crate::route::Route;
-use crate::schema::{ColumnInfo, TableInfo};
+use crate::schema::{ColumnInfo, IndexInfo, TableInfo};
 use crate::sql::{EditableColumn, EditableTable, Statement, StatementKind, identifier};
 
 /// `ER_DBACCESS_DENIED`, `ER_ACCESS_DENIED` y `ER_ACCESS_DENIED_NO_PASSWORD`.
@@ -77,13 +80,8 @@ impl MySqlDriver {
             .pool_opts(pool_options))
     }
 
-    /// El comentario ejecutable hace que `MariaDB`, que no conoce esa variable,
-    /// la ignore en lugar de rechazar la conexión.
     fn session_setup(&self) -> Vec<String> {
-        let limit = QUERY_TIMEOUT.as_millis();
-        let mut setup = vec![format!(
-            "SET /*!50704 SESSION max_execution_time = {limit}, */ @comalli = 1"
-        )];
+        let mut setup = vec![time_limit_sql(QUERY_TIMEOUT)];
         if self.config.read_only {
             setup.push("SET SESSION TRANSACTION READ ONLY".into());
         }
@@ -185,9 +183,9 @@ impl MySqlDriver {
     ) -> Result<QueryPage> {
         let sql = statement.page_sql(offset, PAGE_SIZE + 1);
         match connection.exec_iter(&sql, ()).await {
-            Ok(result) => read_page(result, statement.kind, offset).await,
+            Ok(result) => read_page(result, statement, offset).await,
             Err(error) if needs_text_protocol(&error) && !self.config.read_only => {
-                read_page(connection.query_iter(sql).await?, statement.kind, offset).await
+                read_page(connection.query_iter(sql).await?, statement, offset).await
             }
             Err(error) => Err(error.into()),
         }
@@ -309,7 +307,9 @@ impl DatabaseDriver for MySqlDriver {
                 },
             )
             .await?;
-        Ok(TableInfo::group(columns))
+        let mut tables = TableInfo::group(columns);
+        TableInfo::add_indexes(&mut tables, read_indexes(&mut connection).await?);
+        Ok(tables)
     }
 
     async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
@@ -332,6 +332,34 @@ impl DatabaseDriver for MySqlDriver {
             page.editable = None;
         }
         Ok(page)
+    }
+
+    async fn full_row(&self, request: RowRequest) -> Result<String> {
+        let statement = Statement::parse_read(&request.query.text)?;
+        let offset = parse_offset(request.query.cursor.as_deref())? + request.index as usize;
+        let mut lease = self
+            .lease(request.query.target.as_deref(), request.query.transaction)
+            .await?;
+        let outcome = fetch_row(&mut lease.connection, &statement, offset, &request.cells).await;
+        self.release(lease, statement.kind).await?;
+        outcome
+    }
+
+    async fn export(
+        &self,
+        request: QueryRequest,
+        _columns: Vec<String>,
+        path: PathBuf,
+    ) -> Result<ExportSummary> {
+        let statement = Statement::parse_read(&request.text)?;
+        let mut lease = self
+            .lease(request.target.as_deref(), request.transaction)
+            .await?;
+        set_time_limit(&mut lease.connection, EXPORT_TIMEOUT).await?;
+        let outcome = export_rows(&mut lease.connection, &statement, path).await;
+        set_time_limit(&mut lease.connection, QUERY_TIMEOUT).await?;
+        self.release(lease, statement.kind).await?;
+        outcome
     }
 
     async fn has_open_transaction(&self) -> bool {
@@ -363,15 +391,12 @@ fn needs_text_protocol(error: &Error) -> bool {
 
 async fn read_page<P: Protocol>(
     mut result: QueryResult<'_, '_, P>,
-    kind: StatementKind,
+    statement: &Statement<'_>,
     offset: usize,
 ) -> Result<QueryPage> {
     let metadata = result.columns().unwrap_or_default();
-    let columns = metadata.iter().map(|c| c.name_str().into_owned()).collect();
-    let mut to_skip = match kind {
-        StatementKind::Listing => offset,
-        StatementKind::Select | StatementKind::Write => 0,
-    };
+    let columns = column_names(&metadata);
+    let mut to_skip = statement.rows_to_skip(offset);
     let mut fetched = 0;
     let mut rows = Vec::new();
     while let Some(row) = result.next().await? {
@@ -384,7 +409,7 @@ async fn read_page<P: Protocol>(
             rows.push(row_cells(row));
         }
     }
-    let affected_rows = (kind == StatementKind::Write).then(|| result.affected_rows());
+    let affected_rows = (statement.kind == StatementKind::Write).then(|| result.affected_rows());
     Ok(QueryPage {
         columns,
         rows,
@@ -393,6 +418,113 @@ async fn read_page<P: Protocol>(
         started_transaction: false,
         editable: editable_table(&metadata),
     })
+}
+
+async fn read_indexes(connection: &mut Conn) -> Result<Vec<(String, IndexInfo)>> {
+    // Un índice sobre una expresión no tiene columna.
+    let query = format!(
+        "SELECT table_name, index_name, COALESCE(column_name, '(expresión)'), non_unique = 0
+         FROM information_schema.statistics WHERE table_schema = DATABASE()
+         ORDER BY table_name, index_name, seq_in_index LIMIT {MAX_DESCRIBED_COLUMNS}"
+    );
+    let entries = connection.query_map(query, |(table, name, column, is_unique)| {
+        let index = IndexInfo {
+            name,
+            columns: vec![column],
+            is_unique,
+        };
+        (table, index)
+    });
+    Ok(entries.await?)
+}
+
+async fn fetch_row(
+    connection: &mut Conn,
+    statement: &Statement<'_>,
+    offset: usize,
+    expected: &[Option<String>],
+) -> Result<String> {
+    let mut to_skip = statement.rows_to_skip(offset);
+    let mut result = connection
+        .exec_iter(statement.page_sql(offset, 1), ())
+        .await?;
+    while let Some(row) = result.next().await? {
+        if to_skip > 0 {
+            to_skip -= 1;
+        } else if row_cells(row.clone()) == expected {
+            return Ok(format!("{:#}", row_json(row)));
+        } else {
+            break;
+        }
+    }
+    Err(row_changed())
+}
+
+fn row_json(mut row: Row) -> serde_json::Value {
+    let columns = row.columns();
+    let fields = columns.iter().enumerate().map(|(index, column)| {
+        let value = row.take(index).unwrap_or(Value::NULL);
+        let json = match value {
+            Value::Int(number) => number.into(),
+            Value::UInt(number) => number.into(),
+            Value::Float(number) => number.into(),
+            Value::Double(number) => number.into(),
+            other => full_value(other).map_or(serde_json::Value::Null, |text| {
+                let is_json = column.column_type() == ColumnType::MYSQL_TYPE_JSON;
+                let parsed = is_json.then(|| serde_json::from_str(&text).ok()).flatten();
+                parsed.unwrap_or_else(|| text.into())
+            }),
+        };
+        (column.name_str().into_owned(), json)
+    });
+    serde_json::Value::Object(fields.collect())
+}
+
+async fn export_rows(
+    connection: &mut Conn,
+    statement: &Statement<'_>,
+    path: PathBuf,
+) -> Result<ExportSummary> {
+    let sql = statement.page_sql(0, EXPORT_LIMIT + 1);
+    let mut result = connection.exec_iter(sql, ()).await?;
+    let mut csv =
+        CsvFile::create(path, &column_names(&result.columns().unwrap_or_default())).await?;
+    let mut rows = 0;
+    let mut is_truncated = false;
+    while let Some(mut row) = result.next().await? {
+        if rows == EXPORT_LIMIT {
+            is_truncated = true;
+            break;
+        }
+        let cells: Vec<Option<String>> = (0..row.len())
+            .map(|index| row.take(index).and_then(full_value))
+            .collect();
+        csv.write_row(cells.iter().map(Option::as_deref)).await?;
+        rows += 1;
+    }
+    result.drop_result().await?;
+    csv.finish().await?;
+    Ok(ExportSummary {
+        rows: rows as u64,
+        is_truncated,
+    })
+}
+
+/// `MariaDB` no conoce la variable e ignora el comentario.
+async fn set_time_limit(connection: &mut Conn, limit: Duration) -> Result<()> {
+    Ok(connection.query_drop(time_limit_sql(limit)).await?)
+}
+
+fn time_limit_sql(limit: Duration) -> String {
+    let limit = limit.as_millis();
+    format!("SET /*!50704 SESSION max_execution_time = {limit}, */ @comalli = 1")
+}
+
+fn column_names(columns: &[Column]) -> Vec<String> {
+    columns
+        .iter()
+        .map(|column| column.name_str().into_owned())
+        .collect()
 }
 
 /// Una expresión no tiene tabla de origen, y un `JOIN` tiene varias: ninguno de

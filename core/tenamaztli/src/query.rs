@@ -39,3 +39,23 @@ pub struct QueryPage {
     /// Solo si todas las columnas salen de una misma tabla.
     pub editable: Option<EditableTable>,
 }
+
+/// Fila de una página que se quiere ver completa, sin recortes.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RowRequest {
+    /// La consulta y el cursor de la página donde está.
+    pub query: QueryRequest,
+    /// Posición dentro de esa página.
+    pub index: u32,
+    pub columns: Vec<String>,
+    /// Lo que muestra la tabla. Si al volver a leerla no coincide, los datos
+    /// cambiaron y se trata de otra fila.
+    pub cells: Vec<Option<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ExportSummary {
+    pub rows: u64,
+    /// El resultado tenía más filas que el límite de exportación.
+    pub is_truncated: bool,
+}

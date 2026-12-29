@@ -2,24 +2,25 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use mongodb::Client;
 use mongodb::bson::{Bson, Document, doc};
 use mongodb::error::{Error, ErrorKind};
 use mongodb::options::{
     ClientOptions, Credential, ServerAddress, ServerMonitoringMode, Tls, TlsOptions,
 };
+use mongodb::{Client, Cursor};
 
 use super::cell::text_cell;
 use super::slot::Slot;
 use super::{
-    DatabaseDriver, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER, PAGE_SIZE, QUERY_TIMEOUT,
-    next_offset, parse_offset,
+    DatabaseDriver, EXPORT_LIMIT, EXPORT_TIMEOUT, IDLE_TIMEOUT, MAX_CONNECTIONS_PER_SERVER,
+    PAGE_SIZE, QUERY_TIMEOUT, next_offset, parse_offset, row_changed,
 };
 use crate::config::ConnectionConfig;
+use crate::csv::CsvFile;
 use crate::error::{ConnectionError, Result};
-use crate::query::{QueryPage, QueryRequest};
+use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest};
 use crate::route::Route;
-use crate::schema::{ColumnInfo, TableInfo};
+use crate::schema::{ColumnInfo, IndexInfo, TableInfo};
 
 const APP_NAME: &str = "Comalli";
 const DEFAULT_AUTH_DATABASE: &str = "admin";
@@ -92,6 +93,45 @@ impl MongoDriver {
         options
     }
 
+    async fn find(
+        &self,
+        request: &QueryRequest,
+        offset: usize,
+        limit: usize,
+        time: Duration,
+    ) -> Result<Cursor<Document>> {
+        let (database, collection) = split_target(request.target.as_deref())?;
+        Ok(self
+            .client
+            .get()?
+            .database(database)
+            .collection::<Document>(collection)
+            .find(parse_filter(&request.text)?)
+            .skip(offset as u64)
+            .limit(limit as i64)
+            .max_time(time)
+            .await?)
+    }
+
+    async fn indexes(&self, database: &str, collection: &str) -> Result<Vec<IndexInfo>> {
+        let database = self.client.get()?.database(database);
+        let mut cursor = database
+            .collection::<Document>(collection)
+            .list_indexes()
+            .await?;
+        let mut indexes = Vec::new();
+        while cursor.advance().await? {
+            let index = cursor.deserialize_current()?;
+            let options = index.options.unwrap_or_default();
+            indexes.push(IndexInfo {
+                name: options.name.unwrap_or_default(),
+                columns: index.keys.keys().cloned().collect(),
+                is_unique: options.unique.unwrap_or_default(),
+            });
+        }
+        Ok(indexes)
+    }
+
     async fn run(&self, command: Document) -> Result<Document> {
         let client = self.client.get()?;
         Ok(client
@@ -151,21 +191,14 @@ impl DatabaseDriver for MongoDriver {
         Ok(vec![TableInfo {
             name: collection.to_owned(),
             columns,
+            indexes: self.indexes(database, collection).await?,
         }])
     }
 
     async fn query(&self, request: QueryRequest) -> Result<QueryPage> {
-        let (database, collection) = split_target(request.target.as_deref())?;
         let offset = parse_offset(request.cursor.as_deref())?;
         let mut cursor = self
-            .client
-            .get()?
-            .database(database)
-            .collection::<Document>(collection)
-            .find(parse_filter(&request.text)?)
-            .skip(offset as u64)
-            .limit(PAGE_SIZE as i64 + 1)
-            .max_time(QUERY_TIMEOUT)
+            .find(&request, offset, PAGE_SIZE + 1, QUERY_TIMEOUT)
             .await?;
         let mut documents = Vec::new();
         while cursor.advance().await? {
@@ -174,6 +207,52 @@ impl DatabaseDriver for MongoDriver {
         let next_cursor = next_offset(offset, documents.len());
         documents.truncate(PAGE_SIZE);
         Ok(tabulate(documents, next_cursor))
+    }
+
+    async fn full_row(&self, request: RowRequest) -> Result<String> {
+        let offset = parse_offset(request.query.cursor.as_deref())? + request.index as usize;
+        let mut cursor = self.find(&request.query, offset, 1, QUERY_TIMEOUT).await?;
+        if !cursor.advance().await? {
+            return Err(row_changed());
+        }
+        let document = cursor.deserialize_current()?;
+        let cells = request.columns.iter().map(|column| {
+            let value = document.get(column)?;
+            Some(bson_cell(value.clone()))
+        });
+        if !cells.eq(request.cells) {
+            return Err(row_changed());
+        }
+        let json = Bson::Document(document).into_relaxed_extjson();
+        Ok(format!("{json:#}"))
+    }
+
+    async fn export(
+        &self,
+        request: QueryRequest,
+        columns: Vec<String>,
+        path: PathBuf,
+    ) -> Result<ExportSummary> {
+        let mut cursor = self
+            .find(&request, 0, EXPORT_LIMIT + 1, EXPORT_TIMEOUT)
+            .await?;
+        let mut csv = CsvFile::create(path, &columns).await?;
+        let mut rows = 0;
+        while rows < EXPORT_LIMIT && cursor.advance().await? {
+            let mut document = cursor.deserialize_current()?;
+            let cells: Vec<Option<String>> = columns
+                .iter()
+                .map(|column| document.remove(column).map(bson_text))
+                .collect();
+            csv.write_row(cells.iter().map(Option::as_deref)).await?;
+            rows += 1;
+        }
+        let is_truncated = rows == EXPORT_LIMIT && cursor.advance().await?;
+        csv.finish().await?;
+        Ok(ExportSummary {
+            rows: rows as u64,
+            is_truncated,
+        })
     }
 
     async fn disconnect(&self) {
@@ -246,15 +325,18 @@ fn add_fields(columns: &mut Vec<ColumnInfo>, document: &Document) {
 }
 
 fn bson_cell(value: Bson) -> String {
-    let text = match value {
+    text_cell(bson_text(value))
+}
+
+fn bson_text(value: Bson) -> String {
+    match value {
         Bson::String(text) => text,
         Bson::ObjectId(id) => id.to_hex(),
         Bson::DateTime(date) => date
             .try_to_rfc3339_string()
             .unwrap_or_else(|_| date.to_string()),
         other => other.into_relaxed_extjson().to_string(),
-    };
-    text_cell(text)
+    }
 }
 
 impl From<Error> for ConnectionError {

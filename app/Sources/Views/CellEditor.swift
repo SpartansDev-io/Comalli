@@ -20,9 +20,9 @@ struct CellEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Editar \(cell.column)").font(.headline)
-            PlainTextEditor(text: $text)
+            CodeEditor(text: $text, isEditable: !isNull, highlightsSyntax: false)
+                .border(.separator)
                 .frame(height: 110)
-                .disabled(isNull)
                 .opacity(isNull ? 0.4 : 1)
             Toggle("NULL", isOn: $isNull)
             ScrollView {
@@ -64,20 +64,5 @@ struct CellEditor: View {
         } catch {
             errorMessage = error.localizedDescription
         }
-    }
-}
-
-/// El editor de código sin colores ni sugerencias: no altera comillas ni guiones.
-private struct PlainTextEditor: View {
-    @Binding var text: String
-
-    var body: some View {
-        CodeEditor(
-            text: $text,
-            highlightsSyntax: false,
-            selectionChanged: { _ in },
-            completions: { _, _, _ in nil }
-        )
-        .border(.separator)
     }
 }

@@ -65,9 +65,8 @@ struct CompletionEngine {
             .map { Completion(text: identifier($0.name), kind: .column, detail: $0.dataType) }
     }
 
-    /// Un nombre con espacios o guiones necesita comillas invertidas en SQL.
     private func identifier(_ name: String) -> String {
-        engine == .mysql && !name.allSatisfy(Self.isWord) ? "`\(name)`" : name
+        engine == .mysql ? SQLText.identifier(name) : name
     }
 
     /// El calificador puede ser la tabla o un alias, como en `pedidos AS p`.

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -6,9 +7,9 @@ use tokio::sync::oneshot;
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
-use crate::driver::{CONNECT_TIMEOUT, DatabaseDriver, IDLE_TIMEOUT, QUERY_TIMEOUT};
+use crate::driver::{CONNECT_TIMEOUT, DatabaseDriver, EXPORT_TIMEOUT, IDLE_TIMEOUT, QUERY_TIMEOUT};
 use crate::error::{ConnectionError, Result};
-use crate::query::{QueryPage, QueryRequest};
+use crate::query::{ExportSummary, QueryPage, QueryRequest, RowRequest};
 use crate::schema::TableInfo;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -100,12 +101,48 @@ impl SessionRegistry {
     }
 
     pub async fn query(&self, id: &str, request: QueryRequest) -> Result<QueryPage> {
-        let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
         let query_id = request.id.clone();
+        self.run(id, query_id, QUERY_TIMEOUT, |driver| async move {
+            driver.query(request).await
+        })
+        .await
+    }
+
+    pub async fn full_row(&self, id: &str, request: RowRequest) -> Result<String> {
+        let query_id = request.query.id.clone();
+        self.run(id, query_id, QUERY_TIMEOUT, |driver| async move {
+            driver.full_row(request).await
+        })
+        .await
+    }
+
+    pub async fn export(
+        &self,
+        id: &str,
+        request: QueryRequest,
+        columns: Vec<String>,
+        path: PathBuf,
+    ) -> Result<ExportSummary> {
+        let query_id = request.id.clone();
+        self.run(id, query_id, EXPORT_TIMEOUT, |driver| async move {
+            driver.export(request, columns, path).await
+        })
+        .await
+    }
+
+    /// Ejecuta una operación que se puede cancelar por su `query_id`.
+    async fn run<T, F: Future<Output = Result<T>>>(
+        &self,
+        id: &str,
+        query_id: String,
+        limit: Duration,
+        operation: impl FnOnce(Arc<dyn DatabaseDriver>) -> F,
+    ) -> Result<T> {
+        let driver = self.touch(id).ok_or(ConnectionError::NotConnected)?;
         let (cancel, cancelled) = oneshot::channel();
         lock(&self.running).insert(query_id.clone(), cancel);
         let outcome = tokio::select! {
-            outcome = with_deadline(QUERY_TIMEOUT, driver.query(request)) => outcome,
+            outcome = with_deadline(limit, operation(driver)) => outcome,
             _ = cancelled => Err(ConnectionError::Cancelled),
         };
         lock(&self.running).remove(&query_id);
@@ -246,6 +283,19 @@ mod tests {
 
         async fn list_targets(&self) -> Result<Vec<String>> {
             Ok(Vec::new())
+        }
+
+        async fn full_row(&self, _request: RowRequest) -> Result<String> {
+            Ok(String::new())
+        }
+
+        async fn export(
+            &self,
+            _request: QueryRequest,
+            _columns: Vec<String>,
+            _path: PathBuf,
+        ) -> Result<ExportSummary> {
+            Err(ConnectionError::Cancelled)
         }
 
         async fn describe(&self, _target: Option<String>) -> Result<Vec<TableInfo>> {

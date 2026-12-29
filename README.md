@@ -14,6 +14,9 @@ Requiere macOS 14 o posterior y Apple Silicon.
   decides si confirmar o deshacer. También puedes usar `BEGIN` y `COMMIT`.
 - Edición de celdas con doble clic, con el SQL a la vista antes de aplicarlo. La
   consulta debe salir de una sola tabla e incluir su clave primaria.
+- Árbol de tablas con columnas e índices; un clic muestra sus filas.
+- Panel dividido, paleta de comandos, fila completa como JSON y exportación a CSV
+  con clic derecho o desde la barra inferior (MySQL y MongoDB).
 - Túnel SSH y autoridad TLS propia (archivo PEM).
 - Conexiones de producción marcadas en rojo y en solo lectura por defecto.
 
@@ -23,6 +26,9 @@ Requiere macOS 14 o posterior y Apple Silicon.
 | `⌘.`        | Cancela la consulta, también en el servidor si es MySQL     |
 | `Esc`       | Muestra u oculta las sugerencias; `Tab` acepta la elegida   |
 | `⌘T` y `⌘W` | Abre y cierra pestañas                                      |
+| `⌘K`        | Paleta: conexiones, tablas, pestañas, favoritas y comandos  |
+| `⌘D`        | Divide o une el panel                                       |
+| `⌘B`        | Muestra u oculta el esquema                                 |
 | `⌘Y`        | Historial y favoritas                                       |
 | `⌘C`        | Copia las filas seleccionadas                               |
 
@@ -74,7 +80,7 @@ Las reglas del proyecto y la estructura del repositorio están en
 Actualiza `MARKETING_VERSION` en `app/project.yml`, haz commit y crea el tag:
 
 ```sh
-git tag v0.4.0 && git push origin v0.4.0
+git tag v0.5.0 && git push origin v0.5.0
 ```
 
 GitHub Actions compila la app y publica el `.zip` en un Release. El build de
@@ -87,6 +93,8 @@ macOS corre solo con tags `v*`.
 - Colores y sugerencias se apagan en textos de más de 50,000 caracteres.
 - Las sentencias que fijan contraseñas no se guardan en el historial ni en las
   pestañas.
+- Exportar vuelve a ejecutar la consulta: hasta 100,000 filas y 4 minutos. En
+  MongoDB usa las columnas de la página visible.
 - Las celdas muestran hasta 2,000 caracteres.
 - MongoDB se conecta a un único host. No acepta URIs `mongodb+srv://`.
 - Mientras una transacción está abierta, bloquea las filas que cambió. Se deshace

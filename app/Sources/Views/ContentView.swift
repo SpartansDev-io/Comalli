@@ -4,6 +4,7 @@ struct ContentView: View {
     @Environment(ConnectionLibrary.self) private var library
     @State private var selection: UUID?
     @State private var editedProfile: ConnectionProfile?
+    @State private var showsPalette = false
     @State private var profileToDelete: ConnectionProfile?
 
     var body: some View {
@@ -25,6 +26,19 @@ struct ContentView: View {
             detail
         }
         .afterPause(in: library.history.entries) { await library.saveHistory() }
+        .toolbar {
+            Button("Buscar en Comalli", systemImage: "magnifyingglass") { showsPalette = true }
+                .keyboardShortcut("k")
+                .help("Paleta de comandos (⌘K)")
+        }
+        .sheet(isPresented: $showsPalette) {
+            CommandPalette(items: PaletteItems(
+                library: library,
+                selectedID: selection,
+                select: { selection = $0 },
+                createConnection: { editedProfile = ConnectionProfile() }
+            ).all())
+        }
         .sheet(item: $editedProfile) { ConnectionForm(profile: $0) }
         .confirmationDialog(
             "¿Borrar «\(profileToDelete?.name ?? "")»?",

@@ -35,6 +35,26 @@ impl<'a> Statement<'a> {
         })
     }
 
+    /// Para volver a ejecutar un resultado, algo que nunca debe repetir una
+    /// escritura.
+    pub fn parse_read(sql: &'a str) -> Result<Self> {
+        let statement = Self::parse(sql)?;
+        if statement.kind == StatementKind::Write {
+            return Err(ConnectionError::InvalidQuery {
+                detail: "solo se puede volver a leer una consulta".into(),
+            });
+        }
+        Ok(statement)
+    }
+
+    /// Filas que hay que descartar al recibirlas porque el servidor no las saltó.
+    pub fn rows_to_skip(&self, offset: usize) -> usize {
+        match self.kind {
+            StatementKind::Listing => offset,
+            StatementKind::Select | StatementKind::Write => 0,
+        }
+    }
+
     /// Los paréntesis respetan el `LIMIT` propio de la consulta.
     pub fn page_sql(&self, offset: usize, limit: usize) -> String {
         if self.kind == StatementKind::Select {

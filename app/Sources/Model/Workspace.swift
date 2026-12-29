@@ -5,6 +5,8 @@ import Observation
 struct SavedWorkspace: Codable, Equatable, Sendable {
     var tabs: [SavedTab] = []
     var selectedTabID: UUID?
+    /// La otra pestaña visible, si el panel está dividido.
+    var splitTabID: UUID?
 }
 
 /// Editor de una conexión: sus pestañas y el esquema que comparten.
@@ -13,7 +15,9 @@ struct SavedWorkspace: Codable, Equatable, Sendable {
 final class Workspace {
     private(set) var profile: ConnectionProfile
     private(set) var tabs: [QueryTab] = []
-    var selectedTabID: UUID?
+    /// Pestañas visibles: una, o dos con el panel dividido.
+    private(set) var panes: [UUID] = []
+    private var focusedPane = 0
     private(set) var targets: [String] = []
     /// Tablas por base de datos. Se leen una vez y se olvidan si cambian.
     private(set) var schemas: [String: [TableInfo]] = [:]
@@ -27,18 +31,65 @@ final class Workspace {
         self.profile = profile
         self.library = library
         tabs = (saved?.tabs ?? []).map { QueryTab($0, workspace: self) }
-        selectedTabID = saved?.selectedTabID
         if tabs.isEmpty {
             openTab(text: profile.engine.initialQuery)
+        }
+        let saved = [saved?.selectedTabID, saved?.splitTabID].compactMap(\.self)
+        let visible = saved.filter { id in tabs.contains { $0.id == id } }
+        panes = visible.isEmpty ? [tabs[0].id] : visible
+    }
+
+    /// La pestaña del panel con el foco. Elegir una que ya está visible solo mueve
+    /// el foco.
+    var selectedTabID: UUID? {
+        get { panes.indices.contains(focusedPane) ? panes[focusedPane] : panes.first }
+        set {
+            guard let newValue else { return }
+            if let pane = panes.firstIndex(of: newValue) {
+                focusedPane = pane
+            } else if panes.isEmpty {
+                panes = [newValue]
+            } else {
+                panes[focusedPane] = newValue
+            }
         }
     }
 
     var selectedTab: QueryTab? {
-        tabs.first { $0.id == selectedTabID } ?? tabs.first
+        tabs.first { $0.id == selectedTabID }
+    }
+
+    var visibleTabs: [QueryTab] {
+        panes.compactMap { id in tabs.first { $0.id == id } }
+    }
+
+    var isSplit: Bool { panes.count > 1 }
+
+    /// Al dividir, el segundo panel muestra otra pestaña abierta o una nueva.
+    func toggleSplit() {
+        guard let selected = selectedTab else { return }
+        guard !isSplit else {
+            panes = [selected.id]
+            focusedPane = 0
+            return
+        }
+        let other = tabs.first { $0.id != selected.id }?.id
+        if let other {
+            panes.append(other)
+        } else {
+            let new = QueryTab(SavedTab(target: selected.target), workspace: self)
+            tabs.append(new)
+            panes.append(new.id)
+        }
+        focusedPane = 1
     }
 
     var snapshot: SavedWorkspace {
-        SavedWorkspace(tabs: tabs.map(\.saved), selectedTabID: selectedTab?.id)
+        SavedWorkspace(
+            tabs: tabs.map(\.saved),
+            selectedTabID: selectedTabID,
+            splitTabID: panes.first { $0 != selectedTabID }
+        )
     }
 
     /// El texto que pone una contraseña no llega al disco.
@@ -62,16 +113,22 @@ final class Workspace {
 
     func close(_ tab: QueryTab) {
         guard tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
-        let wasSelected = selectedTab?.id == tab.id
         tab.cancel()
         tabs.remove(at: index)
-        if wasSelected {
-            selectedTabID = tabs[min(index, tabs.count - 1)].id
+        guard panes.contains(tab.id) else { return }
+        panes.removeAll { $0 == tab.id }
+        focusedPane = 0
+        if panes.isEmpty {
+            panes = [tabs[min(index, tabs.count - 1)].id]
         }
     }
 
     func update(_ profile: ConnectionProfile) {
         self.profile = profile
+        forgetSchema()
+    }
+
+    func forgetSchema() {
         targets = []
         schemas = [:]
     }
@@ -148,6 +205,20 @@ extension Workspace {
     private func didUseConnection() async {
         await refreshTransaction()
         activity += 1
+    }
+
+    func fullRow(_ request: RowRequest) async throws -> String {
+        guard let library else { throw ConnectionError.NotConnected }
+        return try await library.fullRow(request, on: profile)
+    }
+
+    func exportCSV(
+        _ request: QueryRequest,
+        columns: [String],
+        to file: URL
+    ) async throws -> ExportSummary {
+        guard let library else { throw ConnectionError.NotConnected }
+        return try await library.exportCSV(request, columns: columns, to: file, on: profile)
     }
 
     func cancelQuery(id: String) {

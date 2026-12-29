@@ -183,6 +183,28 @@ extension ConnectionLibrary {
         }
     }
 
+    func fullRow(_ request: RowRequest, on profile: ConnectionProfile) async throws -> String {
+        try await withConnection(to: profile) {
+            try await manager.fullRow(id: profile.id.uuidString, request: request)
+        }
+    }
+
+    func exportCSV(
+        _ request: QueryRequest,
+        columns: [String],
+        to file: URL,
+        on profile: ConnectionProfile
+    ) async throws -> ExportSummary {
+        try await withConnection(to: profile) {
+            try await manager.exportCsv(
+                id: profile.id.uuidString,
+                request: request,
+                columns: columns,
+                path: file.path
+            )
+        }
+    }
+
     func hasOpenTransaction(_ profile: ConnectionProfile) async -> Bool {
         await manager.hasOpenTransaction(id: profile.id.uuidString)
     }

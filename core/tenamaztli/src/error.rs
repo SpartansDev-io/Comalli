@@ -6,6 +6,8 @@ pub enum ConnectionError {
     Tunnel { detail: String },
     #[error("la transacción ya no está abierta")]
     TransactionLost,
+    #[error("no se pudo escribir el archivo: {detail}")]
+    File { detail: String },
     #[error("consulta cancelada")]
     Cancelled,
     #[error("la conexión es de solo lectura")]
