@@ -67,10 +67,13 @@ private struct TabStrip: View {
                 .keyboardShortcut("t")
                 .help("Nueva pestaña (⌘T)")
             Button("Cerrar pestaña", systemImage: "xmark") {
-                workspace.selectedTab.map(workspace.close)
+                if let tab = workspace.selectedTab, workspace.tabs.count > 1 {
+                    workspace.close(tab)
+                } else {
+                    NSApp.keyWindow?.performClose(nil)
+                }
             }
             .keyboardShortcut("w")
-            .disabled(workspace.tabs.count == 1)
             .help("Cerrar pestaña (⌘W)")
         }
         .labelStyle(.iconOnly)

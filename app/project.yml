@@ -38,6 +38,8 @@ targets:
         # Desde macOS 15 el sistema bloquea la red local si falta este texto.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Comalli se conecta a tus servidores de bases de datos en la red local.
     scheme:
+      environmentVariables:
+        COMALLI_DATA_FOLDER: /tmp/comalli-desarrollo
       testTargets:
         - ComalliTests
 

@@ -47,7 +47,8 @@ final class QueryTab: Identifiable {
 
     var title: String {
         let firstLine = text.trimmed.prefix { !$0.isNewline }
-        return name.nilIfEmpty ?? String(firstLine.prefix(24)).nilIfEmpty ?? "Consulta"
+        let summary = firstLine.count > 24 ? firstLine.prefix(23) + "…" : firstLine
+        return name.nilIfEmpty ?? String(summary).nilIfEmpty ?? "Consulta"
     }
 
     var pageNumber: Int { cursors.count }

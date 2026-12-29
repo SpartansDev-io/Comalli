@@ -18,7 +18,9 @@ struct QueryView: View {
             }
             .frame(minHeight: 160)
             VStack(spacing: 0) {
-                results.frame(maxWidth: .infinity, maxHeight: .infinity)
+                results
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(tab.isRunning ? 0.4 : 1)
                 Divider()
                 PageBar(tab: tab)
             }
@@ -113,7 +115,7 @@ private struct PageBar: View {
     var body: some View {
         HStack {
             if let page = tab.page {
-                Text("Página \(tab.pageNumber), \(page.rows.count) filas, \(formattedElapsed)")
+                Text("Página \(tab.pageNumber), \(rowCount(page)), \(formattedElapsed)")
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
@@ -131,6 +133,10 @@ private struct PageBar: View {
         .buttonStyle(.borderless)
         .font(.callout)
         .padding(8)
+    }
+
+    private func rowCount(_ page: QueryPage) -> String {
+        page.rows.count == 1 ? "1 fila" : "\(page.rows.count) filas"
     }
 
     private var formattedElapsed: String {

@@ -60,6 +60,7 @@ private struct HistoryRow: View {
                     Text(entry.text)
                         .font(.system(.callout, design: .monospaced))
                         .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                     Text([entry.target, entry.date.formatted()].compactMap(\.self).joined(separator: ", "))
                         .font(.caption)
                         .foregroundStyle(.secondary)
