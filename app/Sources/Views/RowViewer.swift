@@ -12,7 +12,7 @@ struct RowViewer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            CodeEditor(text: .constant(row.text), isEditable: false, highlightsSyntax: true)
+            CodeEditor(text: .constant(row.text), isEditable: false, syntax: .mySql)
             Divider()
             HStack {
                 Button("Copiar") {

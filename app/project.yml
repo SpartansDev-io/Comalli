@@ -29,6 +29,8 @@ targets:
       - framework: Frameworks/TenamaztliFFI.xcframework
         embed: false
       - sdk: Security.framework
+      # Lo usa el cliente de PostgreSQL.
+      - sdk: SystemConfiguration.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.spartansdev.comalli
