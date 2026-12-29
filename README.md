@@ -77,9 +77,13 @@ actualiza una copia existente sin tocar las conexiones guardadas.
 Con Homebrew:
 
 ```sh
+brew trust --cask spartansdev-io/comalli/comalli
 brew tap spartansdev-io/comalli https://github.com/SpartansDev-io/Comalli
 brew install --cask spartansdev-io/comalli/comalli
 ```
+
+Si ya tienes Comalli en Aplicaciones, agrega `--force` al último comando para
+reemplazarla. No uses `--adopt`: brew registraría la versión nueva y dejaría la vieja.
 
 Comalli tiene un certificado propio y no está notarizada por Apple. Por eso, si la
 instalas con Homebrew o descargas `Comalli.zip` con el navegador, macOS la bloquea la
