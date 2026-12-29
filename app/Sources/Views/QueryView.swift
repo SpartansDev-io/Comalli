@@ -138,15 +138,17 @@ struct QueryView: View {
             },
             rowTitle: (isReadOnly ? "Ver " : "Editar ")
                 + (engine == .redis ? "contenido completo…" : "fila como JSON…"),
-            clear: engine == .redis ? nil : { row, column in
-                reporting {
-                    // Rechaza las columnas que no se pueden cambiar.
-                    _ = try await tab.editMode(row: row, column: column)
-                    tab.edit(nil, row: row, column: column)
-                }
-            },
+            clear: engine == .redis ? nil : clearCell,
             isReadOnly: isReadOnly
         )
+    }
+
+    private func clearCell(row: Int, column: Int) {
+        reporting {
+            // Rechaza las columnas que no se pueden cambiar.
+            _ = try await tab.editMode(row: row, column: column)
+            tab.edit(nil, row: row, column: column)
+        }
     }
 
     /// Si la celda no cabe en la tabla, abre el editor que le corresponde.
